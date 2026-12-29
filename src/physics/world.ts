@@ -1,0 +1,278 @@
+import { type Shell, TABLE, type Wall } from '../game/tables/shape.ts';
+import { type Ball, roll } from './ball.ts';
+import { Flipper } from './flipper.ts';
+import { nearest } from './geometry.ts';
+
+export const STEP = 1 / 480;
+export const GRAVITY = 820;
+export const TOP_SPEED = 1700;
+const CELL = 40;
+const COLUMNS = Math.ceil(TABLE.width / CELL) + 1;
+const ROWS = Math.ceil(TABLE.height / CELL) + 1;
+
+/** Anything round the ball can run into: bumpers, stones, creatures. */
+export interface Body {
+  x: number;
+  y: number;
+  r: number;
+  /** Share of the speed that is given back. */
+  bounce: number;
+  /** Speed added on every touch. */
+  kick: number;
+}
+
+/** What the rules want to know about. */
+export interface Contacts {
+  /** Says whether the ball bounces off (true) or ploughs through (false). */
+  body(ball: Ball, body: Body, speed: number): boolean;
+  wall(ball: Ball, wall: Wall | null, speed: number, kicked: boolean): void;
+  flipper(ball: Ball, flipper: Flipper, speed: number): void;
+}
+
+interface Segment {
+  readonly ax: number;
+  readonly ay: number;
+  readonly bx: number;
+  readonly by: number;
+  readonly thick: number;
+  readonly wall: Wall | null;
+  readonly kicks: boolean;
+}
+
+const RESTITUTION: Record<Wall['kind'] | 'rock', number> = { rock: 0.42, guide: 0.35, rubber: 0.62, stone: 0.5, post: 0.3, lane: 0.35 };
+const SLING_KICK = 430;
+
+/** Balls, flippers and walls. Knows nothing of hearts or gold. */
+export class World {
+  readonly flippers: Flipper[];
+  readonly bodies = new Set<Body>();
+  balls: Ball[] = [];
+  gravity = GRAVITY;
+  flipperPower = 1;
+  /** Pulls every free ball, for updraughts and open gates. */
+  pull: ((ball: Ball) => readonly [number, number]) | null = null;
+  private readonly contacts: Contacts;
+  private readonly cells: Segment[][] = Array.from({ length: COLUMNS * ROWS }, () => []);
+  private rest = 0;
+
+  constructor(shell: Shell, contacts: Contacts) {
+    this.contacts = contacts;
+    this.flippers = shell.flippers.map((spec) => new Flipper(spec));
+    this.chain(shell.bounds, 0, true, null);
+    for (const wall of shell.walls) this.chain(wall.points, wall.thick, wall.closed ?? false, wall);
+  }
+
+  private chain(points: Shell['bounds'], thick: number, closed: boolean, wall: Wall | null): void {
+    const count = closed ? points.length : points.length - 1;
+    for (let i = 0; i < count; i++) {
+      const [ax, ay] = points[i] as readonly [number, number];
+      const [bx, by] = points[(i + 1) % points.length] as readonly [number, number];
+      const segment = { ax, ay, bx, by, thick, wall, kicks: wall?.kick?.edge === i };
+      const reach = thick + 30;
+      for (let row = this.row(Math.min(ay, by) - reach); row <= this.row(Math.max(ay, by) + reach); row++)
+        for (let column = this.column(Math.min(ax, bx) - reach); column <= this.column(Math.max(ax, bx) + reach); column++) {
+          const cx = (column + 0.5) * CELL;
+          const cy = (row + 0.5) * CELL;
+          const t = nearest(cx, cy, ax, ay, bx, by);
+          if (Math.hypot(cx - ax - (bx - ax) * t, cy - ay - (by - ay) * t) < reach + CELL * 0.71)
+            (this.cells[row * COLUMNS + column] as Segment[]).push(segment);
+        }
+    }
+  }
+
+  private column(x: number): number {
+    return Math.min(COLUMNS - 1, Math.max(0, Math.floor(x / CELL)));
+  }
+
+  private row(y: number): number {
+    return Math.min(ROWS - 1, Math.max(0, Math.floor(y / CELL)));
+  }
+
+  /** Advances in small fixed steps, so the result does not depend on the frame rate. */
+  advance(seconds: number): void {
+    this.rest += seconds;
+    while (this.rest >= STEP) {
+      this.rest -= STEP;
+      this.step();
+    }
+  }
+
+  private step(): void {
+    for (const flipper of this.flippers) flipper.step(STEP, this.flipperPower);
+    // Contacts may add or remove balls, so walk over the list as it was.
+    const balls = this.balls;
+    for (let i = 0; i < balls.length; i++) {
+      const ball = balls[i] as Ball;
+      if (ball.held) continue;
+      if (ball.ride) this.follow(ball);
+      else this.move(ball);
+    }
+    for (let i = 0; i < balls.length; i++) for (let j = i + 1; j < balls.length; j++) collideBalls(balls[i] as Ball, balls[j] as Ball);
+  }
+
+  private follow(ball: Ball): void {
+    const ride = ball.ride as NonNullable<Ball['ride']>;
+    ride.v = Math.max(420, ride.v - 140 * STEP);
+    ride.s += ride.v * STEP;
+    const at = ride.rail.place(ride.s);
+    roll(ball, at.x - ball.x, at.y - ball.y);
+    ball.x = at.x;
+    ball.y = at.y;
+    ball.z = at.z;
+    if (ride.s < ride.rail.length) return;
+    ball.ride = null;
+    ball.z = 0;
+    ball.vx = at.dx * ride.v * 0.5;
+    ball.vy = at.dy * ride.v * 0.5;
+  }
+
+  private move(ball: Ball): void {
+    ball.vy += this.gravity * STEP;
+    const pull = this.pull?.(ball);
+    if (pull) {
+      ball.vx += pull[0] * STEP;
+      ball.vy += pull[1] * STEP;
+    }
+    const speed = Math.hypot(ball.vx, ball.vy);
+    const drag = 1 - 0.05 * STEP;
+    const limit = speed > TOP_SPEED ? TOP_SPEED / speed : drag;
+    ball.vx *= limit;
+    ball.vy *= limit;
+    const dx = ball.vx * STEP;
+    const dy = ball.vy * STEP;
+    ball.x += dx;
+    ball.y += dy;
+    roll(ball, dx, dy);
+    this.hitWalls(ball);
+    for (const flipper of this.flippers) this.hitFlipper(ball, flipper);
+    for (const body of this.bodies) this.hitBody(ball, body);
+  }
+
+  private hitWalls(ball: Ball): void {
+    const cell = this.cells[this.row(ball.y) * COLUMNS + this.column(ball.x)] as Segment[];
+    for (const s of cell) {
+      const t = nearest(ball.x, ball.y, s.ax, s.ay, s.bx, s.by);
+      let nx = ball.x - s.ax - (s.bx - s.ax) * t;
+      let ny = ball.y - s.ay - (s.by - s.ay) * t;
+      const reach = ball.r + s.thick;
+      const gap = nx * nx + ny * ny;
+      if (gap >= reach * reach || gap === 0) continue;
+      const free = s.wall?.oneWay;
+      if (free && (nx * free[0] + ny * free[1] < 0 || ball.vx * free[0] + ball.vy * free[1] > 0)) continue;
+      const d = Math.sqrt(gap);
+      nx /= d;
+      ny /= d;
+      ball.x += nx * (reach - d);
+      ball.y += ny * (reach - d);
+      const into = -(ball.vx * nx + ball.vy * ny);
+      if (into <= 0) continue;
+      const kicked = s.kicks && t > 0.05 && t < 0.95 && into > 45;
+      // Slow touches do not bounce, otherwise a resting ball would tremble.
+      const give = into < 40 ? 0 : RESTITUTION[s.wall?.kind ?? 'rock'];
+      const push = kicked ? Math.max(0, SLING_KICK - into * give) + into * (1 + give) : into * (1 + give);
+      ball.vx += nx * push;
+      ball.vy += ny * push;
+      if (into > 40) this.contacts.wall(ball, s.wall, into, kicked);
+    }
+  }
+
+  private hitFlipper(ball: Ball, flipper: Flipper): void {
+    const { x, y, length } = flipper.spec;
+    if (Math.abs(ball.x - x) > length + 30 || Math.abs(ball.y - y) > length + 30) return;
+    const angle = flipper.angle;
+    const tx = x + Math.cos(angle) * length;
+    const ty = y + Math.sin(angle) * length;
+    const t = nearest(ball.x, ball.y, x, y, tx, ty);
+    const px = x + (tx - x) * t;
+    const py = y + (ty - y) * t;
+    let nx = ball.x - px;
+    let ny = ball.y - py;
+    const d = Math.hypot(nx, ny);
+    const reach = ball.r + flipper.radiusAt(t);
+    if (d >= reach || d === 0) return;
+    nx /= d;
+    ny /= d;
+    ball.x += nx * (reach - d);
+    ball.y += ny * (reach - d);
+    // The surface itself moves: speed of the touched point.
+    const cx = px + nx * flipper.radiusAt(t) - x;
+    const cy = py + ny * flipper.radiusAt(t) - y;
+    const sx = -flipper.omega * cy;
+    const sy = flipper.omega * cx;
+    const rx = ball.vx - sx;
+    const ry = ball.vy - sy;
+    const into = -(rx * nx + ry * ny);
+    if (into <= 0) return;
+    // Rubber: dead when slow, so a ball can be trapped; livelier when struck.
+    const give = into < 60 ? 0 : Math.max(0.18, 0.5 - into * 0.00016);
+    ball.vx += nx * into * (1 + give);
+    ball.vy += ny * into * (1 + give);
+    // A little grip along the surface.
+    const along = rx * -ny + ry * nx;
+    const grip = Math.min(Math.abs(along), into * 0.06) * Math.sign(along);
+    ball.vx -= -ny * grip;
+    ball.vy -= nx * grip;
+    if (Math.abs(flipper.omega) > 2 || into > 120) this.contacts.flipper(ball, flipper, into);
+  }
+
+  private hitBody(ball: Ball, body: Body): void {
+    let nx = ball.x - body.x;
+    let ny = ball.y - body.y;
+    const reach = ball.r + body.r;
+    if (nx > reach || nx < -reach || ny > reach || ny < -reach) return;
+    const d = Math.hypot(nx, ny);
+    if (d >= reach || d === 0) return;
+    nx /= d;
+    ny /= d;
+    const into = -(ball.vx * nx + ball.vy * ny);
+    const bounces = into <= 0 || this.contacts.body(ball, body, Math.max(into, Math.hypot(ball.vx, ball.vy) * 0.5));
+    if (!bounces || ball.held) return;
+    ball.x = body.x + nx * reach;
+    ball.y = body.y + ny * reach;
+    if (into <= 0) return;
+    const push = into * (1 + body.bounce) + body.kick;
+    ball.vx += nx * push;
+    ball.vy += ny * push;
+  }
+
+  /** Keeps something that walks out of the walls. Returns true if it was pushed. */
+  fit(thing: { x: number; y: number; r: number }): boolean {
+    let pushed = false;
+    for (const s of this.cells[this.row(thing.y) * COLUMNS + this.column(thing.x)] as Segment[]) {
+      if (s.wall?.oneWay) continue;
+      const t = nearest(thing.x, thing.y, s.ax, s.ay, s.bx, s.by);
+      const nx = thing.x - s.ax - (s.bx - s.ax) * t;
+      const ny = thing.y - s.ay - (s.by - s.ay) * t;
+      const d = Math.hypot(nx, ny);
+      const reach = thing.r + s.thick;
+      if (d >= reach || d === 0) continue;
+      thing.x += (nx / d) * (reach - d);
+      thing.y += (ny / d) * (reach - d);
+      pushed = true;
+    }
+    return pushed;
+  }
+}
+
+function collideBalls(a: Ball, b: Ball): void {
+  if (a.held || b.held || a.ride || b.ride) return;
+  const dx = b.x - a.x;
+  const dy = b.y - a.y;
+  const reach = a.r + b.r;
+  const gap = dx * dx + dy * dy;
+  if (gap >= reach * reach || gap === 0) return;
+  const d = Math.sqrt(gap);
+  const nx = dx / d;
+  const ny = dy / d;
+  const half = (reach - d) / 2;
+  a.x -= nx * half;
+  a.y -= ny * half;
+  b.x += nx * half;
+  b.y += ny * half;
+  const into = (a.vx - b.vx) * nx + (a.vy - b.vy) * ny;
+  if (into <= 0) return;
+  a.vx -= nx * into * 0.95;
+  a.vy -= ny * into * 0.95;
+  b.vx += nx * into * 0.95;
+  b.vy += ny * into * 0.95;
+}

@@ -1,0 +1,36 @@
+{
+  "name": "clatterdeep",
+  "version": "0.1.0",
+  "description": "A pinball roguelike. Climb out of the mountain, one table at a time.",
+  "license": "MIT",
+  "private": true,
+  "type": "module",
+  "repository": "github:DanSaren/clatterdeep",
+  "engines": {
+    "node": ">=22.18"
+  },
+  "scripts": {
+    "dev": "vite",
+    "art": "node tools/art.ts",
+    "build": "tsc && vite build",
+    "preview": "vite preview",
+    "test": "node --test \"tests/*.test.ts\"",
+    "e2e": "node e2e/run.ts",
+    "balance": "node tools/balance.ts",
+    "lint": "biome check .",
+    "format": "biome check --write .",
+    "check": "npm run lint && tsc && npm test",
+    "desktop": "tauri dev",
+    "desktop:build": "tauri build"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "^2.6.12",
+    "@fontsource/grenze": "^6.0.1",
+    "@fontsource/grenze-gotisch": "^6.0.1",
+    "@tauri-apps/cli": "^2.13.1",
+    "@types/node": "^26.6.12",
+    "puppeteer-core": "^26.3.0",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.6"
+  }
+}

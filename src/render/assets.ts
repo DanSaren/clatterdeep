@@ -1,0 +1,192 @@
+import type { ShellId } from '../game/tables/shells.ts';
+
+const urls = import.meta.glob<string>('../assets/*.webp', { eager: true, query: '?url', import: 'default' });
+const lists = import.meta.glob<Atlas>('../assets/*.json', { eager: true, import: 'default' });
+
+export const assetUrl = (name: string): string => {
+  const url = urls[`../assets/${name}.webp`];
+  if (!url) throw new Error(`No picture called ${name}`);
+  return url;
+};
+
+export interface Frame {
+  readonly x: number;
+  readonly y: number;
+  readonly w: number;
+  readonly h: number;
+  /** Top left corner relative to the foot, in table units. */
+  readonly ox: number;
+  readonly oy: number;
+}
+interface Atlas {
+  readonly scale: number;
+  readonly frames: Record<string, Frame>;
+}
+export const atlasList = (name: string): Atlas => lists[`../assets/${name}.json`] as Atlas;
+
+/** Pixels to a unit in every painted picture. */
+const PAINTED = 2;
+
+export function surface(w: number, h: number): [HTMLCanvasElement, CanvasRenderingContext2D] {
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.max(1, Math.round(w));
+  canvas.height = Math.max(1, Math.round(h));
+  return [canvas, canvas.getContext('2d') as CanvasRenderingContext2D];
+}
+
+const pictures = new Map<string, Promise<HTMLImageElement>>();
+export function picture(name: string): Promise<HTMLImageElement> {
+  let found = pictures.get(name);
+  if (!found) {
+    found = new Promise((done, fail) => {
+      const image = new Image();
+      image.onload = () => done(image);
+      image.onerror = () => fail(new Error(`The picture ${name} did not load`));
+      image.src = assetUrl(name);
+    });
+    pictures.set(name, found);
+  }
+  return found;
+}
+
+/** Brings a picture to the size of the screen once, so that every frame only has to copy it. */
+function fit(image: HTMLImageElement, scale: number): HTMLCanvasElement {
+  const k = scale / PAINTED;
+  const [canvas, ctx] = surface(image.width * k, image.height * k);
+  ctx.imageSmoothingQuality = 'high';
+  ctx.drawImage(image, 0, 0, canvas.width, canvas.height);
+  return canvas;
+}
+
+export type Tint = 'plain' | 'ice' | 'pale' | 'dark';
+const TINTS: Record<Exclude<Tint, 'plain'>, string> = {
+  ice: 'rgba(120,205,255,.62)',
+  pale: 'rgba(255,250,235,.8)',
+  dark: 'rgba(24,20,40,.6)',
+};
+
+/** A sheet of sprites at the size of the screen, with coloured copies made when first needed. */
+export class Sheet {
+  readonly scale: number;
+  private readonly k: number;
+  private readonly frames: Atlas['frames'];
+  private readonly copies: Partial<Record<Tint, HTMLCanvasElement>>;
+
+  constructor(name: string, image: HTMLImageElement, scale: number) {
+    this.scale = scale;
+    this.k = scale / PAINTED;
+    this.frames = atlasList(name).frames;
+    this.copies = { plain: fit(image, scale) };
+  }
+
+  has(name: string): boolean {
+    return name in this.frames;
+  }
+
+  private copy(tint: Tint): HTMLCanvasElement {
+    const plain = this.copies.plain as HTMLCanvasElement;
+    if (tint === 'plain') return plain;
+    let copy = this.copies[tint];
+    if (!copy) {
+      const [canvas, ctx] = surface(plain.width, plain.height);
+      ctx.drawImage(plain, 0, 0);
+      ctx.globalCompositeOperation = 'source-atop';
+      ctx.fillStyle = TINTS[tint];
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      copy = canvas;
+      this.copies[tint] = copy;
+    }
+    return copy;
+  }
+
+  /** Draws a sprite with its foot at a point of the picture, in units. */
+  draw(ctx: CanvasRenderingContext2D, name: string, x: number, y: number, sx = 1, sy = sx, tint: Tint = 'plain'): void {
+    const f = this.frames[name];
+    if (!f) return;
+    const { k, scale } = this;
+    const w = f.w * k;
+    const h = f.h * k;
+    const image = this.copy(tint);
+    if (sx === 1 && sy === 1) {
+      // Whole pixels: a plain copy, as sharp as it was painted.
+      ctx.drawImage(image, f.x * k, f.y * k, w, h, Math.round((x + f.ox) * scale), Math.round((y + f.oy) * scale), w, h);
+    } else ctx.drawImage(image, f.x * k, f.y * k, w, h, (x + f.ox * sx) * scale, (y + f.oy * sy) * scale, w * sx, h * sy);
+  }
+}
+
+/** How near each point of a table is to the eye, at one point to a unit. Walls hide balls with it. */
+export interface Depth {
+  readonly width: number;
+  readonly height: number;
+  readonly near: Uint16Array;
+}
+export const NEAR_STEPS = 64;
+
+function readDepth(image: HTMLImageElement): Depth {
+  const [canvas, ctx] = surface(image.width, image.height);
+  ctx.drawImage(image, 0, 0);
+  const { data } = ctx.getImageData(0, 0, canvas.width, canvas.height);
+  const near = new Uint16Array(canvas.width * canvas.height);
+  for (let i = 0; i < near.length; i++) near[i] = ((data[i * 4] as number) << 8) | (data[i * 4 + 1] as number);
+  return { width: canvas.width, height: canvas.height, near };
+}
+
+/** Everything needed to show one place at one size. */
+export interface PlaceArt {
+  readonly id: ShellId;
+  readonly scale: number;
+  readonly table: HTMLCanvasElement;
+  readonly rail: HTMLCanvasElement;
+  readonly local: Sheet;
+  readonly things: Sheet;
+  readonly depth: Depth;
+  /** The colours of the floor, a few points across, for reflections in the ball. */
+  readonly floor: { readonly width: number; readonly height: number; readonly data: Uint8ClampedArray };
+}
+
+const depths = new Map<ShellId, Depth>();
+export const NIGHT = '#0b0a0f';
+
+export async function loadPlace(id: ShellId, scale: number): Promise<PlaceArt> {
+  const [table, rail, local, things, near] = await Promise.all([`table-${id}`, `rail-${id}`, id, 'things', `near-${id}`].map(picture));
+  const depth = depths.get(id) ?? readDepth(near as HTMLImageElement);
+  depths.set(id, depth);
+  const base = fit(table as HTMLImageElement, scale);
+  shadeEdges(base);
+  const [small, ctx] = surface(44, 64);
+  ctx.drawImage(base, 0, 0, small.width, small.height);
+  return {
+    id,
+    scale,
+    table: base,
+    rail: fit(rail as HTMLImageElement, scale),
+    local: new Sheet(id, local as HTMLImageElement, scale),
+    things: new Sheet('things', things as HTMLImageElement, scale),
+    depth,
+    floor: { width: small.width, height: small.height, data: ctx.getImageData(0, 0, small.width, small.height).data },
+  };
+}
+
+/** The mountain fades into the night of the page, so the picture has no border. */
+function shadeEdges(canvas: HTMLCanvasElement): void {
+  const ctx = canvas.getContext('2d') as CanvasRenderingContext2D;
+  const { width: w, height: h } = canvas;
+  ctx.globalCompositeOperation = 'destination-over';
+  ctx.fillStyle = NIGHT;
+  ctx.fillRect(0, 0, w, h);
+  ctx.globalCompositeOperation = 'source-over';
+  const side = w * 0.05;
+  for (const [x0, y0, x1, y1] of [
+    [0, 0, side, 0],
+    [w, 0, w - side, 0],
+    [0, 0, 0, side],
+    [0, h, 0, h - side],
+  ] as const) {
+    const fade = ctx.createLinearGradient(x0, y0, x1, y1);
+    fade.addColorStop(0, NIGHT);
+    fade.addColorStop(0.35, 'rgba(11,10,15,.62)');
+    fade.addColorStop(1, 'rgba(11,10,15,0)');
+    ctx.fillStyle = fade;
+    ctx.fillRect(0, 0, w, h);
+  }
+}

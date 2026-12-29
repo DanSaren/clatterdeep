@@ -1,0 +1,386 @@
+import type { Rng } from '../core/rng.ts';
+import { clamp } from '../core/vec.ts';
+import { type Ball, newBall, RailTrack } from '../physics/ball.ts';
+import type { Flipper } from '../physics/flipper.ts';
+import { type Body, World } from '../physics/world.ts';
+import type { BoonId } from './content/boons.ts';
+import { flip, LAIR, LAYOUTS, type Place } from './content/places.ts';
+import type { RelicId } from './content/relics.ts';
+import type { Drop, Foe, Gate, Missile, Patch, PropState } from './entities.ts';
+import type { Bus, Element } from './events.ts';
+import type { Stats } from './stats.ts';
+import { ballsTick, launchBall } from './systems/balls.ts';
+import * as blessings from './systems/blessings.ts';
+import { dropsTick, scatter } from './systems/drops.ts';
+import { foesTick } from './systems/foes.ts';
+import { missilesTick } from './systems/missiles.ts';
+import { makeProps, propsTick, touchProp } from './systems/props.ts';
+import { type Waves, wavesTick } from './systems/waves.ts';
+import type { Shell } from './tables/shape.ts';
+import { SHELLS } from './tables/shells.ts';
+
+/** What the climb lends to each chamber: the hero's strength, purse and hearts. */
+export interface Climb {
+  readonly bus: Bus;
+  readonly rng: Rng;
+  readonly stats: Stats;
+  readonly stage: number;
+  readonly toll: number;
+  /** Seconds climbed so far; the deep wakes with it. */
+  readonly seconds: number;
+  readonly heroId: string;
+  gold: number;
+  boon(id: BoonId): number;
+  relic(id: RelicId): number;
+  spark(value: number): void;
+  earn(gold: number): void;
+  glow(amount: number): void;
+  wound(halves: number): void;
+  mend(halves: number): void;
+  felled(foe: Foe): void;
+  addRelic(id: RelicId, x: number, y: number): void;
+  tally(element: Element, amount: number): void;
+  score(points: number): void;
+  visitShrine(): void;
+  enter(gate: Gate): void;
+}
+
+/** What a flipper or a blessing has put on a ball. */
+export interface Mind {
+  charged: boolean;
+  sprung: boolean;
+  trail: number;
+  plough: number;
+}
+
+export const HEARTH = 800;
+export const TICK = 1 / 60;
+
+/** One table with everything that happens on it. */
+export class Chamber {
+  readonly climb: Climb;
+  readonly place: Place;
+  readonly shell: Shell;
+  readonly world: World;
+  readonly track: RailTrack;
+  readonly layoutName: string;
+  readonly props: PropState[];
+  foes: Foe[] = [];
+  drops: Drop[] = [];
+  missiles: Missile[] = [];
+  patches: Patch[] = [];
+  gates: Gate[] = [];
+  readonly minds = new Map<number, Mind>();
+  waves: Waves;
+  phase: 'play' | 'quiet' | 'leaving' = 'play';
+  time = 0;
+  /** Seconds since the last foe fell and the gates opened. */
+  quiet = 0;
+  /** The ball waiting on the plunger, and how far it is drawn. */
+  waiting: Ball | null = null;
+  draw = 0;
+  drawing = false;
+  autoLaunch = 0;
+  /** Seconds in which a fall costs nothing. */
+  safe = 0;
+  combo = 0;
+  comboLeft = 0;
+  bestCombo = 0;
+  /** Bulwark and Snowdrift. */
+  bulwark = 0;
+  drift = 0;
+  /** Seconds each flipper is stuck. */
+  readonly gummed: number[];
+  tilt = 0;
+  tilted = 0;
+  nudgeIn = 0;
+  boots: number;
+  hide: number;
+  arrows = 0;
+  twinned = false;
+  /** Shut unless a blessing is owed: then nothing gets in, and nothing is held up. */
+  readonly shutter: Body;
+  shrineHolds: { ball: Ball; left: number } | null = null;
+  private ids = 1;
+
+  constructor(climb: Climb, place: Place, waves: Waves) {
+    this.climb = climb;
+    this.place = place;
+    this.shell = SHELLS[place.id];
+    this.waves = waves;
+    this.world = new World(this.shell, {
+      body: (ball, body, speed) => {
+        if (body === this.shutter) {
+          this.climb.bus.emit({ type: 'shutter', x: body.x, y: body.y });
+          this.climb.glow(1.5);
+          return true;
+        }
+        const foe = body as Foe;
+        return 'maxHp' in foe ? blessings.strike(this, ball, foe, speed) : touchProp(this, ball, body as PropState, speed);
+      },
+      wall: (ball, _, speed, kicked) => {
+        if (kicked) {
+          this.climb.bus.emit({ type: 'sling', x: ball.x, y: ball.y, side: ball.x < 298 ? -1 : 1 });
+          this.climb.score(10);
+          this.climb.glow(0.6);
+          this.shard(ball.x, ball.y, 1, 0.2);
+        } else if (speed > 220) this.climb.bus.emit({ type: 'wall', x: ball.x, y: ball.y, speed });
+      },
+      flipper: (ball, flipper, speed) => {
+        if (Math.abs(flipper.omega) > 4) blessings.flipped(this, ball, speed);
+      },
+    });
+    this.world.flipperPower = climb.stats.flippers;
+    this.track = new RailTrack(this.shell.rail);
+    const plain = waves.guardian ? LAIR : climb.rng.pick(LAYOUTS);
+    const layout = !waves.guardian && climb.rng.chance(0.5) ? flip(plain) : plain;
+    this.layoutName = layout.name;
+    this.props = makeProps(layout.props, () => this.nextId());
+    for (const prop of this.props) this.world.bodies.add(prop);
+    const [x, y] = this.shell.shrine;
+    this.shutter = { x, y: y + 6, r: 17, bounce: 0.75, kick: 160 };
+    this.world.bodies.add(this.shutter);
+    this.gummed = this.world.flippers.map(() => 0);
+    this.boots = climb.relic('boot');
+    this.hide = climb.boon('toad-gift');
+    this.newBallWaiting();
+  }
+
+  nextId(): number {
+    return this.ids++;
+  }
+
+  newBallWaiting(auto = false): void {
+    const ball = newBall(this.nextId(), 600, 1096, this.climb.stats.ball);
+    ball.held = true;
+    this.world.balls.push(ball);
+    this.waiting = ball;
+    this.draw = 0;
+    this.autoLaunch = auto ? 0.7 : 0;
+  }
+
+  /** Another ball in the middle of play. */
+  addBall(x: number, y: number, vx: number, vy: number): Ball {
+    const ball = newBall(this.nextId(), x, y, this.climb.stats.ball);
+    ball.vx = vx;
+    ball.vy = vy;
+    this.world.balls.push(ball);
+    return ball;
+  }
+
+  mind(ball: Ball): Mind {
+    let mind = this.minds.get(ball.id);
+    if (!mind) {
+      mind = { charged: false, sprung: false, trail: 0, plough: 0 };
+      this.minds.set(ball.id, mind);
+    }
+    return mind;
+  }
+
+  tick(): void {
+    this.time += TICK;
+    if (this.phase === 'quiet') this.quiet += TICK;
+    if (this.comboLeft > 0) {
+      this.comboLeft -= TICK;
+      if (this.comboLeft <= 0) this.combo = 0;
+    }
+    for (const key of ['safe', 'bulwark', 'drift', 'nudgeIn', 'tilted'] as const) this[key] = Math.max(0, this[key] - TICK);
+    this.tilt = Math.max(0, this.tilt - 0.14 * TICK);
+    for (let i = 0; i < this.gummed.length; i++) this.gummed[i] = Math.max(0, (this.gummed[i] as number) - TICK);
+    wavesTick(this);
+    foesTick(this);
+    blessings.tick(this);
+    this.world.advance(TICK);
+    ballsTick(this);
+    missilesTick(this);
+    dropsTick(this);
+    propsTick(this);
+  }
+
+  /** Opens or shuts the shrine. */
+  bless(owed: boolean): void {
+    if (owed && !this.shrineHolds) this.world.bodies.delete(this.shutter);
+    else if (!owed && !this.shrineHolds) this.world.bodies.add(this.shutter);
+  }
+
+  // What hands do.
+
+  press(side: -1 | 1, down: boolean): void {
+    let moved = false;
+    this.world.flippers.forEach((flipper, i) => {
+      if (flipper.spec.side !== side) return;
+      const can = down && this.tilted <= 0 && (this.gummed[i] as number) <= 0;
+      if (flipper.pressed !== can) moved = true;
+      flipper.pressed = can;
+    });
+    if (moved) this.climb.bus.emit({ type: 'flip', side, up: down });
+  }
+
+  /** The same button draws the plunger; letting go launches. */
+  pull(down: boolean): boolean {
+    if (!this.waiting) return false;
+    if (!down && this.drawing) launchBall(this, this.draw);
+    this.drawing = down && this.waiting !== null;
+    return true;
+  }
+
+  nudge(dx: number): void {
+    if (this.nudgeIn > 0 || this.tilted > 0 || this.phase === 'leaving') return;
+    this.nudgeIn = 0.45;
+    this.tilt += 0.36 * this.climb.stats.tilt;
+    const lift = this.climb.boon('toad-nudge') ? 1.45 : 1;
+    const free = this.world.balls.filter((b) => !b.held && !b.ride);
+    for (const ball of free) {
+      ball.vy -= 250 * lift;
+      ball.vx += dx * 190;
+    }
+    this.climb.bus.emit({ type: 'nudge', dx, dy: -1 });
+    if (this.tilt >= 1) {
+      this.tilt = 0.4;
+      this.tilted = 2.6;
+      for (const flipper of this.world.flippers) flipper.pressed = false;
+      this.climb.bus.emit({ type: 'tilt' });
+    } else if (free.length) blessings.nudged(this, free);
+  }
+
+  ability(): void {
+    const { heroId, bus } = this.climb;
+    bus.emit({ type: 'ability', hero: heroId });
+    if (heroId === 'warden') this.bulwark = 9;
+    else if (heroId === 'fletcher') this.arrows += 12;
+    else {
+      const from = this.world.balls.find((b) => !b.held && !b.ride) ?? { x: 298, y: 300 };
+      this.addBall(from.x - 14, from.y - 8, -260, -420);
+      this.addBall(from.x + 14, from.y - 8, 260, -420);
+      this.safe = Math.max(this.safe, 4);
+    }
+  }
+
+  // What systems share.
+
+  get living(): Foe[] {
+    return this.foes.filter((f) => !f.gone);
+  }
+
+  /** Anything that keeps the ball ringing. */
+  ring(points: number): void {
+    this.combo++;
+    this.comboLeft = this.climb.stats.comboTime;
+    this.bestCombo = Math.max(this.bestCombo, this.combo);
+    this.climb.score(points * this.times);
+    this.climb.bus.emit({ type: 'combo', count: this.combo });
+    blessings.rang(this);
+  }
+
+  /** Score is multiplied by the combo, up to tenfold. */
+  get times(): number {
+    return 1 + Math.min(9, Math.floor(this.combo / (this.climb.relic('oil') ? 7 : 10)));
+  }
+
+  /** Every wound a foe takes goes through here. */
+  harm(foe: Foe, amount: number, element: Element, direct = false, crit = false): void {
+    if (foe.gone || foe.state === 'digs') return;
+    let hurt = amount;
+    if (foe.frozen > 0 || foe.chill > 0) {
+      hurt *= 1 + this.climb.boon('owl-gift');
+      if (element === 'storm') hurt *= 1 + this.climb.boon('ram-owl');
+    }
+    if (foe.frozen > 0) hurt *= 1.25;
+    // An open mouth is a soft one.
+    if (foe.state === 'winds') hurt *= 1.5;
+    foe.hp -= hurt;
+    foe.taken += hurt;
+    foe.hurt = 0;
+    this.climb.tally(element, hurt);
+    this.climb.bus.emit({ type: 'hit', foe, x: foe.x, y: foe.y, amount: hurt, crit, element, direct });
+    if (foe.hp <= 0) this.fell(foe, element);
+  }
+
+  private fell(foe: Foe, element: Element): void {
+    if (foe.kind.rises && !foe.risen) {
+      foe.risen = true;
+      foe.state = 'lies';
+      foe.t = 0;
+      foe.hp = foe.maxHp * 0.25;
+      this.climb.bus.emit({ type: 'lies', foe });
+      return;
+    }
+    foe.gone = true;
+    this.world.bodies.delete(foe);
+    this.climb.score(Math.round(foe.maxHp * 5) * this.times);
+    scatter(this, foe);
+    this.climb.felled(foe);
+    this.climb.bus.emit({ type: 'fall', foe, element });
+    blessings.fell(this, foe, element);
+  }
+
+  /** Hurts everything within a circle. */
+  burst(x: number, y: number, r: number, damage: number, element: Element, not?: Foe): void {
+    this.climb.bus.emit({ type: 'burst', x, y, r, element });
+    for (const foe of this.living) if (foe !== not && Math.hypot(foe.x - x, foe.y - y) < r + foe.r) this.harm(foe, damage, element);
+  }
+
+  /** The table fights too: bumpers, spinners and the track send rune shards after the nearest foes. */
+  shard(x: number, y: number, count: number, share: number): void {
+    const struck = new Set<Foe>();
+    for (let i = 0; i < count; i++) {
+      const foe = this.nearest(x, y, struck) ?? this.nearest(x, y);
+      if (!foe) return;
+      struck.add(foe);
+      const damage = this.climb.stats.might * share;
+      this.missiles.push({
+        ours: true,
+        element: 'rune',
+        x,
+        y,
+        vx: this.climb.rng.range(-240, 240),
+        vy: -260,
+        damage,
+        target: foe.id,
+        age: 0,
+        gone: false,
+      });
+    }
+  }
+
+  nearest(x: number, y: number, not: ReadonlySet<Foe> = new Set(), within = 1e9): Foe | null {
+    let best: Foe | null = null;
+    let least = within;
+    for (const foe of this.foes) {
+      if (foe.gone || foe.state === 'digs' || not.has(foe)) continue;
+      const d = Math.hypot(foe.x - x, foe.y - y);
+      if (d < least) {
+        least = d;
+        best = foe;
+      }
+    }
+    return best;
+  }
+
+  /** The middle of a flipper, for things that aim at it. */
+  flipperPoint(i: number): { x: number; y: number } {
+    const flipper = this.world.flippers[i] as Flipper;
+    const { x, y, length } = flipper.spec;
+    return { x: x + Math.cos(flipper.angle) * length * 0.55, y: y + Math.sin(flipper.angle) * length * 0.55 };
+  }
+
+  gum(i: number): void {
+    this.gummed[i] = Math.max(this.gummed[i] as number, 2.4);
+    (this.world.flippers[i] as Flipper).pressed = false;
+    this.climb.bus.emit({ type: 'gummed', flipper: i });
+  }
+
+  hold(ball: Ball, x: number, y: number): void {
+    ball.held = true;
+    ball.x = x;
+    ball.y = y;
+    ball.vx = 0;
+    ball.vy = 0;
+  }
+
+  /** How loud things are, for the music: 0 calm to 1 wild. */
+  get heat(): number {
+    if (this.phase !== 'play') return 0;
+    return clamp(this.living.length * 0.05 + this.combo * 0.02 + (this.waves.guardian ? 0.5 : 0), 0, 1);
+  }
+}

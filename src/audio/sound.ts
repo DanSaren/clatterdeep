@@ -1,0 +1,253 @@
+import type { GameEvent } from '../game/events.ts';
+import type { ShellId } from '../game/tables/shells.ts';
+import type { Settings } from '../platform/store.ts';
+import { forge, type SoundName } from './foundry.ts';
+import { Music } from './music.ts';
+
+/** Plays what is heard: small sounds for what happens, and the music underneath. */
+export class Sound {
+  private readonly settings: Settings;
+  private context: AudioContext | null = null;
+  private buffers: Record<SoundName, AudioBuffer> | null = null;
+  private effects: GainNode | null = null;
+  private music: Music | null = null;
+  private readonly last = new Map<SoundName, number>();
+  private place: ShellId = 'moss';
+  private mode = 0;
+  /** Sparks climb a scale while they keep coming. */
+  private run = 0;
+  private runAt = 0;
+
+  constructor(settings: Settings) {
+    this.settings = settings;
+  }
+
+  /** Browsers allow sound only after the first click or key. */
+  unlock(): void {
+    if (this.context) {
+      if (this.context.state === 'suspended' && !document.hidden) void this.context.resume();
+      return;
+    }
+    try {
+      const context = new AudioContext({ latencyHint: 'interactive' });
+      const all = context.createDynamicsCompressor();
+      all.threshold.value = -14;
+      all.ratio.value = 5;
+      all.connect(context.destination);
+      this.context = context;
+      this.buffers = forge(context);
+      this.effects = context.createGain();
+      this.effects.connect(all);
+      this.music = new Music(context, this.buffers, all);
+      this.volumes();
+      this.music.play(this.place, this.mode);
+      document.addEventListener('visibilitychange', () => void (document.hidden ? context.suspend() : context.resume()));
+    } catch {
+      this.context = null;
+    }
+  }
+
+  volumes(): void {
+    if (this.effects) this.effects.gain.value = this.settings.effects ** 1.6 * 0.75;
+    this.music?.volume(this.settings.music ** 1.6 * 0.5);
+  }
+
+  /** The tune of a place: 0 for walking, 1 for its guardian. */
+  play(place: ShellId, mode: number): void {
+    this.place = place;
+    this.mode = mode;
+    this.music?.play(place, mode);
+  }
+  heat(value: number, muffled: boolean): void {
+    this.music?.heat(value, muffled);
+  }
+  hush(on: boolean): void {
+    this.music?.heat(0, on);
+  }
+
+  /** `x` on the table decides from which side it comes. */
+  private hit(name: SoundName, volume = 1, x = 298, rate = 1, gap = 0.035): void {
+    const { context, buffers, effects } = this;
+    if (!context || !buffers || !effects || this.settings.effects <= 0) return;
+    const now = context.currentTime;
+    if (now - (this.last.get(name) ?? -1) < gap) return;
+    this.last.set(name, now);
+    const source = context.createBufferSource();
+    source.buffer = buffers[name];
+    // No two knocks are quite the same.
+    source.playbackRate.value = rate * (0.97 + Math.random() * 0.06);
+    const gain = context.createGain();
+    gain.gain.value = volume;
+    const pan = context.createStereoPanner();
+    pan.pan.value = Math.max(-0.6, Math.min(0.6, (x - 298) / 450));
+    source.connect(gain).connect(pan).connect(effects);
+    source.start();
+  }
+
+  click(): void {
+    this.hit('click', 0.7);
+  }
+
+  hear(e: GameEvent): void {
+    switch (e.type) {
+      case 'flip':
+        this.hit(e.up ? 'flip' : 'flop', e.up ? 0.5 : 0.25, e.side < 0 ? 200 : 400);
+        break;
+      case 'shot':
+        this.hit('knock', Math.min(0.5, e.speed / 2600), e.ball.x, 1.3);
+        break;
+      case 'hit':
+        if (e.crit) this.hit('crit', 0.8, e.x);
+        else if (e.direct) this.hit('hit', 0.7, e.x, e.foe.kind.guardian ? 0.75 : 1);
+        else if (e.element === 'rune' || e.element === 'arrow') this.hit('wall', 0.5, e.x, 1.2, 0.06);
+        break;
+      case 'glance':
+        this.hit('glance', 0.55, e.x);
+        break;
+      case 'fall':
+        if (e.foe.kind.guardian) this.hit('boom', 1);
+        this.hit('fall', 0.65, e.foe.x);
+        break;
+      case 'lies':
+        this.hit('fall', 0.5, e.foe.x, 0.8);
+        break;
+      case 'bumper': {
+        const name = { moss: 'bumperMoss', forge: 'bumperForge', frost: 'bumperFrost' } as const;
+        this.hit(name[this.place], 0.6, e.prop.x);
+        break;
+      }
+      case 'shutter':
+        this.hit('knock', 0.5, e.x);
+        break;
+      case 'sling':
+        this.hit('sling', 0.55, e.x);
+        break;
+      case 'wall':
+        this.hit('wall', Math.min(0.45, e.speed / 2200), e.x, 1, 0.06);
+        break;
+      case 'launch':
+        this.hit('launch', 0.4 + e.power * 0.4, 600);
+        break;
+      case 'rail':
+        this.hit('rail', 0.6, e.ball.x);
+        break;
+      case 'spinner':
+        this.hit('spinner', 0.5);
+        break;
+      case 'rune':
+        this.hit(e.all ? 'runes' : 'rune', 0.6, e.prop.x);
+        break;
+      case 'torch':
+        this.hit('torch', 0.8, e.prop.x);
+        break;
+      case 'chest':
+        this.hit(e.opened ? 'chest' : 'knock', 0.8, e.prop.x);
+        break;
+      case 'crack':
+        this.hit(e.broke ? 'boom' : 'knock', 0.7, e.prop.x);
+        break;
+      case 'secret':
+        this.hit('secret', 0.75);
+        break;
+      case 'gather': {
+        if (e.drop.kind === 'heart') this.hit('heart', 0.7);
+        else if (e.drop.kind === 'gold') this.hit('coin', 0.28, e.drop.x, 1, 0.05);
+        else {
+          const now = performance.now();
+          this.run = now - this.runAt < 500 ? Math.min(14, this.run + 1) : 0;
+          this.runAt = now;
+          const step = [0, 2, 4, 7, 9][this.run % 5] as number;
+          this.hit('spark', 0.3, e.drop.x, 2 ** ((step + Math.floor(this.run / 5) * 12) / 12 - 0.6), 0.045);
+        }
+        break;
+      }
+      case 'level':
+        this.hit('level', 0.7);
+        break;
+      case 'shrine':
+        this.hit('shrine', 0.7);
+        break;
+      case 'kickout':
+        this.hit('launch', 0.4, e.x, 1.4);
+        break;
+      case 'drain':
+        this.hit(e.saved ? 'saved' : 'drain', 0.7);
+        break;
+      case 'kickback':
+      case 'bounce':
+        this.hit('sling', 0.9, e.x, 0.7);
+        break;
+      case 'wound':
+        this.hit(e.blocked ? 'glance' : 'wound', 0.85);
+        break;
+      case 'mend':
+        this.hit('heart', 0.5);
+        break;
+      case 'rise':
+        this.hit('ability', 1);
+        this.hit('level', 0.8);
+        break;
+      case 'ready':
+        this.hit('ready', 0.5);
+        break;
+      case 'ability':
+        this.hit('ability', 0.8);
+        break;
+      case 'nudge':
+        this.hit('nudge', 0.7);
+        break;
+      case 'tilt':
+        this.hit('tilt', 0.8);
+        break;
+      case 'bolt':
+        this.hit('bolt', 0.4, e.points[0]?.[0], 1, 0.07);
+        break;
+      case 'burst':
+        if (e.r < 30) this.hit('spores', 0.5, e.x);
+        else
+          this.hit(
+            e.element === 'fire' ? 'boom' : e.element === 'frost' ? 'freeze' : e.element === 'storm' ? 'bolt' : 'spores',
+            0.55,
+            e.x,
+            1,
+            0.08,
+          );
+        break;
+      case 'echo':
+        this.hit('bell', 0.35, e.x, 3);
+        break;
+      case 'frozen':
+        this.hit('freeze', 0.6, e.foe.x, 1, 0.08);
+        break;
+      case 'spit':
+        this.hit('spit', 0.6, e.x);
+        break;
+      case 'gummed':
+        this.hit('gum', 0.8, e.flipper ? 400 : 200);
+        break;
+      case 'windup':
+        this.hit('windup', 0.9);
+        break;
+      case 'blow':
+        this.hit(e.foe.kind.guardian ? 'boom' : 'knock', e.foe.kind.guardian ? 1 : 0.6, e.foe.x);
+        break;
+      case 'staggered':
+        this.hit('stagger', 0.8);
+        break;
+      case 'roar':
+        this.hit('roar', 0.9);
+        break;
+      case 'quiet':
+        this.hit('gate', 0.7);
+        break;
+      case 'gate':
+        this.hit('door', 0.9);
+        break;
+      case 'over':
+        this.hit(e.won ? 'bell' : 'fallen', 0.9);
+        break;
+      default:
+        break;
+    }
+  }
+}

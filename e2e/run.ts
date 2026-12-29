@@ -1,0 +1,152 @@
+/** Plays the built game in a real browser. `node e2e/run.ts keys menus` runs only some parts. */
+import assert from 'node:assert/strict';
+import type { Page } from 'puppeteer-core';
+import type { App } from '../src/ui/app.ts';
+import { launch, serve, sleep, watchErrors } from './harness.ts';
+
+type Win = { clatterdeep: App };
+const state = <T>(page: Page, read: (app: App) => T): Promise<T> => page.evaluate(`(${read})(window.clatterdeep)`) as Promise<T>;
+const press = (page: Page, name: string): Promise<void> =>
+  page.evaluate((name: string) => {
+    const button = [...document.querySelectorAll('button')].find((b) => b.textContent?.startsWith(name));
+    if (!button) throw new Error(`No button ${name}`);
+    button.click();
+  }, name);
+const until = async (what: string, check: () => Promise<boolean>, seconds = 12): Promise<void> => {
+  for (let i = 0; i < seconds * 10; i++) {
+    if (await check()) return;
+    await sleep(100);
+  }
+  throw new Error(`Waited in vain: ${what}`);
+};
+
+const parts: Record<string, (page: Page) => Promise<void>> = {
+  /** Launching, flipping, nudging and pausing with real keys. */
+  async keys(page) {
+    await press(page, 'Climb');
+    assert.equal(await state(page, (app) => app.mode), 'play');
+    await until('the lesson about launching', () =>
+      page.evaluate(() => document.querySelector('.tip.shown')?.textContent?.startsWith('Hold Space') ?? false),
+    );
+    await page.keyboard.down('Space');
+    await sleep(500);
+    await page.keyboard.up('Space');
+    await until('the ball in play', () => state(page, (app) => app.run.chamber.world.balls.some((b) => b.x < 560)));
+    await page.keyboard.down('KeyA');
+    await sleep(120);
+    assert.deepEqual(await state(page, (app) => app.run.chamber.world.flippers.map((f) => f.pressed)), [true, false]);
+    await page.keyboard.down('ArrowRight');
+    await sleep(120);
+    assert.deepEqual(await state(page, (app) => app.run.chamber.world.flippers.map((f) => f.lift)), [1, 1]);
+    await page.keyboard.up('KeyA');
+    await page.keyboard.up('ArrowRight');
+    await page.keyboard.press('KeyW');
+    await sleep(60);
+    assert.ok((await state(page, (app) => app.run.chamber.tilt)) > 0.2);
+    await page.keyboard.press('Escape');
+    assert.equal(await state(page, (app) => app.mode), 'pause');
+    const before = await state(page, (app) => app.run.seconds);
+    await sleep(400);
+    assert.equal(await state(page, (app) => app.run.seconds), before);
+    await press(page, 'Climb on');
+    await sleep(400);
+    assert.ok((await state(page, (app) => app.run.seconds)) > before);
+  },
+
+  /** A blessing is chosen with the flipper keys; the climb goes on through a door. */
+  async climb(page) {
+    await press(page, 'Climb');
+    await page.evaluate(() => {
+      const { run } = (window as never as Win).clatterdeep;
+      run.owed = 1;
+      run.jump(0, true);
+    });
+    await until('open doors', () => state(page, (app) => app.run.chamber.phase === 'quiet'));
+    await page.evaluate(() => {
+      const { run } = (window as never as Win).clatterdeep;
+      const gate = run.chamber.gates[0];
+      if (gate) run.enter(gate);
+    });
+    await page.waitForSelector('.veil:not([hidden]) .card');
+    await sleep(600);
+    await page.keyboard.press('KeyD');
+    assert.equal(await page.evaluate(() => [...document.querySelectorAll('.card')].findIndex((c) => c.classList.contains('marked'))), 1);
+    for (let i = 0; i < 6 && (await state(page, (app) => app.run.offer !== null)); i++) {
+      await page.keyboard.press(i ? 'Escape' : 'Space');
+      await sleep(600);
+    }
+    assert.equal(await state(page, (app) => app.run.stage), 1);
+    assert.equal(await state(page, (app) => app.run.pack.boons.size), 1);
+  },
+
+  /** Falling, embers, and what they buy, still there after the page is loaded again. */
+  async embers(page) {
+    await press(page, 'Climb');
+    await page.evaluate(() => {
+      const { run } = (window as never as Win).clatterdeep;
+      run.jump(6);
+      run.end(false);
+    });
+    await page.waitForSelector('.screen.end');
+    assert.match(await page.evaluate(() => document.querySelector('.screen.end')?.textContent ?? ''), /Fletcher has woken/);
+    await press(page, 'Hearth');
+    await page.evaluate(() => (document.querySelector('.talent:enabled') as HTMLElement).click());
+    await page.reload();
+    await page.waitForSelector('.screen.title');
+    assert.equal(await state(page, (app) => app.profile.talents.vigour), 1);
+    assert.ok(await state(page, (app) => app.profile.heroes.includes('fletcher')));
+    for (const name of ['Book', 'Settings']) {
+      await press(page, name);
+      await page.waitForSelector('.sheet');
+      await press(page, 'Back');
+    }
+  },
+
+  /** Every place at its busiest: how long a picture takes. */
+  async speed(page) {
+    await press(page, 'Climb');
+    for (const stage of [4, 9, 14]) {
+      await page.evaluate((stage: number) => (window as never as Win).clatterdeep.demo(stage, 25), stage);
+      await sleep(900);
+      const times = await page.evaluate(async () => {
+        const app = (window as never as Win).clatterdeep;
+        const scene = (app as never as { scene: { draw(a: number): void } }).scene;
+        const from = performance.now();
+        for (let i = 0; i < 60; i++) scene.draw(0.5);
+        const draw = (performance.now() - from) / 60;
+        const start = performance.now();
+        for (let i = 0; i < 300; i++) if (!app.run.offer) app.run.tick();
+        return { draw, tick: (performance.now() - start) / 300 };
+      });
+      console.log(`  stage ${stage + 1}: a picture ${times.draw.toFixed(2)} ms, a tick ${times.tick.toFixed(2)} ms`);
+      assert.ok(times.draw + times.tick < 12, 'too slow for 60 pictures a second');
+    }
+  },
+};
+
+const wanted = process.argv.slice(2).length ? process.argv.slice(2) : Object.keys(parts);
+const site = await serve();
+const browser = await launch();
+let failed = 0;
+for (const name of wanted) {
+  // Each part starts with an empty store, as a new player would.
+  const context = await browser.createBrowserContext();
+  const page = await context.newPage();
+  const errors = watchErrors(page);
+  await page.setViewport({ width: 1280, height: 800 });
+  const started = Date.now();
+  try {
+    await page.goto(site.url);
+    await page.waitForSelector('.screen.title');
+    await (parts[name] as (page: Page) => Promise<void>)(page);
+    assert.deepEqual(errors, []);
+    console.log(`ok   ${name} (${((Date.now() - started) / 1000).toFixed(1)} s)`);
+  } catch (error) {
+    failed++;
+    console.log(`FAIL ${name}: ${error instanceof Error ? error.message : error}`);
+  }
+  await context.close();
+}
+await browser.close();
+site.close();
+process.exit(failed ? 1 : 0);

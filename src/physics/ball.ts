@@ -16,6 +16,10 @@ export interface Ball {
   z: number;
   vx: number;
   vy: number;
+  /** Turning about its own upright axis, in radians per second: what a glancing blow leaves behind. */
+  twist: number;
+  /** Slings in a row, with nothing else in between. */
+  slung: number;
   r: number;
   /** Held balls do not move: in a shrine, in a gate, or on the plunger. */
   held: boolean;
@@ -25,7 +29,20 @@ export interface Ball {
 }
 
 export function newBall(id: number, x: number, y: number, r: number): Ball {
-  return { id, x, y, z: 0, vx: 0, vy: 0, r, held: false, ride: null, spin: new Float32Array([1, 0, 0, 0, 1, 0, 0, 0, 1]) };
+  return {
+    id,
+    x,
+    y,
+    z: 0,
+    vx: 0,
+    vy: 0,
+    twist: 0,
+    slung: 0,
+    r,
+    held: false,
+    ride: null,
+    spin: new Float32Array([1, 0, 0, 0, 1, 0, 0, 0, 1]),
+  };
 }
 
 /** Rolls the surface along with the way travelled. */
@@ -47,6 +64,19 @@ export function roll(ball: Ball, dx: number, dy: number): void {
     m[col] = (t * ax * ax + c) * a + t * ax * ay * b + s * ay * d;
     m[3 + col] = t * ax * ay * a + (t * ay * ay + c) * b - s * ax * d;
     m[6 + col] = -s * ay * a + s * ax * b + c * d;
+  }
+}
+
+/** Turns the surface about the upright axis. */
+export function turn(ball: Ball, angle: number): void {
+  const c = Math.cos(angle);
+  const s = Math.sin(angle);
+  const m = ball.spin;
+  for (let col = 0; col < 3; col++) {
+    const a = m[col] as number;
+    const b = m[3 + col] as number;
+    m[col] = c * a - s * b;
+    m[3 + col] = s * a + c * b;
   }
 }
 

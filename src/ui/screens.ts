@@ -370,6 +370,7 @@ const ELEMENTS: Record<Element, string> = {
   frost: 'Frost',
   moss: 'Spores',
   arrow: 'Arrows',
+  lamp: 'Lamplight',
   rune: 'Runes',
 };
 const EPITAPHS = [

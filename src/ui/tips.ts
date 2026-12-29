@@ -41,15 +41,22 @@ export class Tips {
   hear(e: GameEvent, run: Run): void {
     if (e.type === 'launch') {
       this.teach('flip', `${this.key('left')} and ${this.key('right')} raise the flippers.`);
-      this.teach('foes', 'Strike the foes with the ball. Bumpers, spinners and the mine track fight for you too.');
+      this.teach(
+        'foes',
+        'Strike the foes with the ball. Every shot from a flipper throws light at the lowest one, and a clean one throws two.',
+      );
     } else if (e.type === 'level') this.teach('shrine', 'You have earned a blessing. Shoot the ball into the lit shrine to choose it.');
     else if (e.type === 'quiet' && run.stage === 0)
       this.teach('gates', 'All quiet. Shoot the ball through a door: each one shows its gift.');
     else if (e.type === 'ready') this.teach('ability', `The lantern is full. ${this.key('use')} calls ${run.hero.ability.name}.`);
     else if (e.type === 'windup')
-      this.teach('stagger', `He ${e.foe.kind.guardian?.blow ?? 'winds up'}. Hit him hard now, and the blow never lands.`);
+      this.teach(
+        'parry',
+        'A heavy blow is coming. Raise a flipper just as the wave reaches it, and it flies back. Hit hard before that, and it never comes.',
+      );
+    else if (e.type === 'peal') this.teach('peal', 'Hits in a row make the mountain ring. The longer the run, the more it fights for you.');
     else if (e.type === 'wound' && run.chamber.living.some((f) => f.state === 'strikes'))
-      this.teach('hearth', 'Foes at the lantern line hurt you. Knock out the lowest ones first.');
+      this.teach('hearth', 'Foes at the lantern line strike at your flippers. Raise one as the blow arrives to block it.');
     else if (e.type === 'drain' && !e.saved)
       this.teach('nudge', `A lost ball costs a heart. ${this.key('nudge')} nudges the table, but too much tilts it.`);
     else if (e.type === 'chest' && !e.opened) this.teach('chest', 'Chests open for gold. The price is on the front.');

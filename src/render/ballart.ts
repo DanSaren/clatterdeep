@@ -14,6 +14,10 @@ const HALF = (() => {
   return [x / l, y / l, (z + 1) / l] as const;
 })();
 
+/** Red, green and blue of the light at the rim. */
+export type Light = readonly [number, number, number];
+const PLAIN: Light = [70, 60, 44];
+
 const SKIN_W = 192;
 const SKIN_H = 96;
 
@@ -53,13 +57,13 @@ export class BallPainter {
     r: number,
     scale: number,
     place: { art: PlaceArt; near: number } | null,
-    warm = 0,
+    aura: Light = PLAIN,
   ): void {
     const size = Math.ceil(r * 2 * scale) + 2;
     this.resize(size);
     const left = Math.round(cx * scale - size / 2);
     const top = Math.round(cy * scale - size / 2);
-    this.paint(skin, spin, left / scale - cx, top / scale - cy, left / scale, top / scale, r, scale, place, warm);
+    this.paint(skin, spin, left / scale - cx, top / scale - cy, left / scale, top / scale, r, scale, place, aura);
     this.ctx.putImageData(this.image, 0, 0);
     to.drawImage(this.canvas, left, top);
   }
@@ -74,7 +78,7 @@ export class BallPainter {
     r: number,
     scale: number,
     place: { art: PlaceArt; near: number } | null,
-    warm: number,
+    aura: Light,
   ): void {
     const { size, skins } = this;
     const { data } = this.image;
@@ -121,11 +125,11 @@ export class BallPainter {
         const lat = Math.min(SKIN_H - 1, ((Math.acos(sz < -1 ? -1 : Math.min(sz, 1)) / Math.PI) * SKIN_H) | 0);
         const s = ((row0 + lat) * SKIN_W + lon) * 4;
         const lit = u * LIGHT[0] + v * LIGHT[1] + w * LIGHT[2];
-        const light = 0.34 + 0.78 * Math.max(lit, 0) + 0.12 * tz;
+        const light = 0.62 + 0.92 * Math.max(lit, 0) + 0.12 * tz;
         const half = u * HALF[0] + v * HALF[1] + w * HALF[2];
-        const shine = half > 0.8 ? ((half - 0.8) * 5) ** 7 * 210 : 0;
+        const shine = half > 0.8 ? ((half - 0.8) * 5) ** 6 * 255 : 0;
         // The lower half mirrors the floor, the upper a cold sky.
-        const mirror = tz < 0.15 ? 0.42 : 0.42 * (1 - (tz - 0.15) / 0.85);
+        const mirror = tz < 0.15 ? 0.3 : 0.3 * (1 - (tz - 0.15) / 0.85);
         let fr = 120;
         let fg = 130;
         let fb = 160;
@@ -137,16 +141,14 @@ export class BallPainter {
           fg = floor.data[f + 1] as number;
           fb = floor.data[f + 2] as number;
         }
-        const rim = w < 0.45 ? (0.45 - w) * 0.9 : 0;
+        // The spirit inside shines through at the rim, so the ball can be found on any floor.
+        const rim = w < 0.62 ? ((0.62 - w) / 0.62) ** 1.4 : 0;
         const glow = skin === 2 ? Math.max(0, ((skins[s] as number) - 150) / 105) * 0.55 : 0;
         const l = Math.max(light, glow * 1.9);
-        data[at] = (skins[s] as number) * l * (1 - mirror * 0.4) + fr * mirror + shine + warm * 70 * lit;
-        data[at + 1] = (skins[s + 1] as number) * l * (1 - mirror * 0.4) + fg * mirror + shine * 0.97 + warm * 34 * lit;
-        data[at + 2] = (skins[s + 2] as number) * l * (1 - mirror * 0.4) + fb * mirror + shine * 0.9;
-        const ink = 1 - rim * 1.5;
-        data[at] = (data[at] as number) * ink;
-        data[at + 1] = (data[at + 1] as number) * ink;
-        data[at + 2] = (data[at + 2] as number) * ink;
+        const own = l * (1 - mirror * 0.4);
+        data[at] = (skins[s] as number) * own + fr * mirror + shine + rim * aura[0];
+        data[at + 1] = (skins[s + 1] as number) * own + fg * mirror + shine * 0.97 + rim * aura[1];
+        data[at + 2] = (skins[s + 2] as number) * own + fb * mirror + shine * 0.9 + rim * aura[2];
         data[at + 3] = cover * 255;
       }
     }

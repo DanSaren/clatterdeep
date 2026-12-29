@@ -4,6 +4,20 @@ import { gathered } from './blessings.ts';
 
 const CROWD = 90;
 
+export const heart = (x: number, y: number) => ({
+  kind: 'heart' as const,
+  x,
+  y,
+  z: 10,
+  vx: 0,
+  vy: 0,
+  vz: 160,
+  value: 1,
+  age: 0,
+  homing: false,
+  gone: false,
+});
+
 /** Throws things out of a place. In a crowd, pieces grow in worth instead of in number. */
 export function throwOut(c: Chamber, kind: DropKind, x: number, y: number, total: number): void {
   const { rng } = c.climb;

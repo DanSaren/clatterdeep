@@ -1,16 +1,18 @@
 import { type Chamber, HEARTH, TICK } from '../chamber.ts';
 import { AFFIXES, type Affix, FOES, type FoeId } from '../content/foes.ts';
 import type { Foe } from '../entities.ts';
+import { strikeOut } from './blasts.ts';
 
 const DIG = 0.9;
 /** A foe at the hearth lifts its arm this long before it strikes. */
 export const LIFT = 1;
 const REST = 3.6;
 const DOWN = 3;
+const SUMMIT = 10;
 
 export function toughness(c: Chamber): number {
   const { stage, seconds, toll } = c.climb;
-  return (1 + 0.13 * stage + 0.03 * stage * stage) * (1 + seconds / 1500) * (toll >= 1 ? 1.25 : 1);
+  return (1 + 0.12 * stage + 0.045 * stage * stage) * (1 + seconds / 1500) * (toll >= 1 ? 1.25 : 1);
 }
 
 export function spawn(c: Chamber, id: FoeId, x: number, y: number, affix: Affix | null = null): Foe {
@@ -27,7 +29,7 @@ export function spawn(c: Chamber, id: FoeId, x: number, y: number, affix: Affix 
     r: kind.radius * (affix ? 1.18 : 1),
     // Everything down here is a bumper at heart.
     bounce: 0.8,
-    kick: kind.guardian ? 260 : 210,
+    kick: kind.guardian ? 300 : 260,
     hp,
     maxHp: hp,
     guard: (kind.guard ?? 0) + (affix === 'warded' ? 2 : 0),
@@ -125,11 +127,9 @@ function part(foe: Foe, x: number, y: number, reach: number, firm: number): void
 function hearth(c: Chamber, foe: Foe): void {
   const since = foe.t % (LIFT + REST);
   if (since - TICK >= LIFT || since < LIFT) return;
-  c.climb.bus.emit({ type: 'blow', foe });
-  if (foe.kind.bursts) {
-    c.climb.wound(2);
-    c.harm(foe, 1e9, 'fire');
-  } else c.climb.wound(1);
+  // At the summit even the small ones hit hard.
+  strikeOut(c, foe, foe.kind.bursts || c.climb.stage >= SUMMIT ? 2 : 1, 400);
+  if (foe.kind.bursts) c.harm(foe, 1e9, 'fire');
 }
 
 function spit(c: Chamber, foe: Foe, every: number): void {
@@ -167,8 +167,7 @@ function guardian(c: Chamber, foe: Foe): void {
     } else if (foe.t >= warning) {
       foe.blowIn = g.every * (foe.hp < foe.maxHp / 2 ? 0.8 : 1);
       enter(foe, 'walks');
-      bus.emit({ type: 'blow', foe });
-      c.climb.wound(2);
+      strikeOut(c, foe, 2, 440);
     }
     return;
   }

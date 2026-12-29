@@ -1,5 +1,7 @@
+import type { Vec } from '../../core/vec.ts';
 import type { Ball } from '../../physics/ball.ts';
 import { type Chamber, TICK } from '../chamber.ts';
+import type { Gate } from '../entities.ts';
 import { GATE_WIDTH, TABLE } from '../tables/shape.ts';
 
 const LANE = 584;
@@ -33,9 +35,12 @@ export function ballsTick(c: Chamber): void {
   }
   shrine(c);
   c.world.pull = c.phase === 'quiet' && c.quiet > 9 ? updraught(c) : null;
+  if (c.phase === 'quiet' && c.quiet > CARRY) carry(c);
   for (const ball of [...c.world.balls]) {
     if (ball.held || ball.ride) continue;
     if (enters(c, ball)) return;
+    lean(c, ball);
+    rouse(c, ball);
     lane(c, ball);
     mouth(c, ball);
     spinners(c, ball);
@@ -62,6 +67,41 @@ function lane(c: Chamber, ball: Ball): void {
   c.draw = 0;
 }
 
+/** A shot flies this long before gravity has it back. */
+const FLIGHT = 1.1;
+
+/**
+ * The lamp in the ball leans towards what it is meant for: hardly at first, then more with every
+ * shot in a row that met nothing. It bends the way, it never adds speed.
+ */
+function lean(c: Chamber, ball: Ball): void {
+  const mind = c.mind(ball);
+  mind.flown += TICK;
+  if (mind.met || mind.flown > FLIGHT || ball.vy > -120) return;
+  const way = Math.atan2(ball.vy, ball.vx);
+  const reach = 0.3 + Math.min(4, c.dry) * 0.14;
+  let least = reach;
+  for (const goal of goals(c)) {
+    if (goal.y > ball.y - 30) continue;
+    const off = Math.atan2(goal.y - ball.y, goal.x - ball.x) - way;
+    if (Math.abs(off) < Math.abs(least)) least = off;
+  }
+  if (least === reach) return;
+  const most = (0.22 + Math.min(4, c.dry) * 0.5) * TICK;
+  const angle = Math.max(-most, Math.min(most, least));
+  const { vx, vy } = ball;
+  ball.vx = vx * Math.cos(angle) - vy * Math.sin(angle);
+  ball.vy = vx * Math.sin(angle) + vy * Math.cos(angle);
+}
+
+/** What a shot may be meant for: an open door, a waiting blessing, or whatever walks. */
+function goals(c: Chamber): readonly Vec[] {
+  if (c.phase === 'quiet') return c.gates;
+  const foes: Vec[] = c.foes.filter((f) => !f.gone && f.state !== 'digs');
+  if (!c.world.bodies.has(c.shutter)) foes.push({ x: c.shell.shrine[0], y: c.shell.shrine[1] });
+  return foes;
+}
+
 function shrine(c: Chamber): void {
   const [x, y] = c.shell.shrine;
   if (c.shrineHolds) {
@@ -80,6 +120,7 @@ function shrine(c: Chamber): void {
   if (c.world.bodies.has(c.shutter)) return;
   for (const ball of c.world.balls) {
     if (ball.held || ball.ride || Math.hypot(ball.x - x, ball.y - y) > 17) continue;
+    c.meet(ball);
     c.hold(ball, x, y);
     c.shrineHolds = { ball, left: 0.8 };
     c.ring(100);
@@ -93,6 +134,7 @@ function mouth(c: Chamber, ball: Ball): void {
   const [x, y] = c.shell.rail.path[0] as readonly [number, number, number];
   if (ball.vy > -160 || Math.abs(ball.x - x) > 18 || ball.y > y + 6 || ball.y < y - 30) return;
   ball.ride = { rail: c.track, s: Math.max(0, y - ball.y), v: Math.min(1100, Math.hypot(ball.vx, ball.vy)) };
+  c.meet(ball);
   c.ring(150);
   c.climb.glow(7);
   c.shard(x, y, 4, 0.9);
@@ -122,6 +164,7 @@ function sideLane(c: Chamber, ball: Ball): void {
 
 function drain(c: Chamber, ball: Ball): void {
   c.world.balls = c.world.balls.filter((b) => b !== ball);
+  if (!c.mind(ball).met) c.dry++;
   c.minds.delete(ball.id);
   const others = c.world.balls.some((b) => b !== c.waiting);
   if (others) return;
@@ -145,13 +188,53 @@ function enters(c: Chamber, ball: Ball): boolean {
   return true;
 }
 
+/** Even a draught can press a ball against a stone. After this long the light simply takes it there. */
+const CARRY = 13;
+function carry(c: Chamber): void {
+  const ball = c.world.balls.find((b) => b !== c.waiting && !b.ride);
+  const gate = ball && nearGate(c, ball);
+  if (!ball || !gate) return;
+  const d = Math.hypot(gate.x - ball.x, gate.y - ball.y);
+  c.hold(ball, ball.x, ball.y);
+  if (d < 12) {
+    c.phase = 'leaving';
+    c.climb.enter(gate);
+    return;
+  }
+  const way = Math.min(d, 620 * TICK);
+  ball.x += ((gate.x - ball.x) / d) * way;
+  ball.y += ((gate.y - ball.y) / d) * way;
+}
+
+function nearGate(c: Chamber, ball: Ball): Gate | undefined {
+  let near = c.gates[0];
+  for (const gate of c.gates) if (near && Math.abs(gate.x - ball.x) < Math.abs(near.x - ball.x)) near = gate;
+  return near;
+}
+
+/** A ball that lies somewhere for no reason is shaken loose, as every good table does. */
+function rouse(c: Chamber, ball: Ball): void {
+  const mind = c.mind(ball);
+  if (Math.hypot(ball.x - mind.x, ball.y - mind.y) > 8 || ball.x > LANE || c.world.flippers.some((f) => f.pressed)) {
+    mind.x = ball.x;
+    mind.y = ball.y;
+    mind.still = 0;
+    return;
+  }
+  mind.still += TICK;
+  if (mind.still < 1.6) return;
+  mind.still = 0;
+  ball.vx += (ball.x < TABLE.centre ? 1 : -1) * 170;
+  ball.vy -= 330;
+  c.climb.bus.emit({ type: 'nudge', dx: 0, dy: -1 });
+}
+
 /** Nobody should have to hunt for a door: after a while the draught carries the ball there. */
 function updraught(c: Chamber): (ball: Ball) => readonly [number, number] {
   const strength = Math.min(2100, 260 + (c.quiet - 9) * 190);
   return (ball) => {
     if (ball.x > LANE) return [0, 0];
-    let near = c.gates[0];
-    for (const gate of c.gates) if (near && Math.abs(gate.x - ball.x) < Math.abs(near.x - ball.x)) near = gate;
+    const near = nearGate(c, ball);
     if (!near) return [0, 0];
     return [(near.x - ball.x) * Math.min(9, strength / 160) - ball.vx * 1.6, -strength - ball.vy * 0.4];
   };

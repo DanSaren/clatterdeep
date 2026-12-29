@@ -82,7 +82,7 @@ pub fn group(name: &str) -> Vec<Sprite> {
             out.push(lie("heart", &props::heart_model(), 18.));
             out.push(lie("mote", &props::mote(), 14.));
             // Flippers: nine steps from rest to raised, for both sides and both lengths.
-            for (word, length, rest, up) in [("bat", 78., 27., -30.), ("small", 58., 32., -24.)] {
+            for (word, length, rest, up) in [("bat", 82., 27., -30.), ("small", 58., 32., -24.)] {
                 for i in 0..9 {
                     let a = rest + (up - rest) * i as f32 / 8.;
                     out.push(lie(format!("{word}-l-{i}"), &props::flipper(length, a), 100.));

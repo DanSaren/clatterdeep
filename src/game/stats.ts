@@ -3,6 +3,7 @@ import type { Hero } from './content/heroes.ts';
 import { RARITY_POWER } from './content/rarity.ts';
 import type { RelicId } from './content/relics.ts';
 import type { Profile } from './profile.ts';
+import { BALL_RADIUS } from './tables/shape.ts';
 
 /** Everything a hero is made of during one climb. */
 export interface Pack {
@@ -61,9 +62,9 @@ export function derive(pack: Pack): Stats {
     // Slowness stacks ever more weakly, so that nothing ever stands still.
     slow: 0.91 ** relic('hourglass') * (1 - Math.min(0.5, boonValue(pack, 'owl-bounty'))),
     gold: 1 + relic('luckycoin') * 0.3,
-    comboTime: 3 + relic('oil'),
+    comboTime: 3.4 + relic('oil'),
     comboMight: relic('crown') * 0.02,
-    ball: 13 * Math.min(1.35, 1 + relic('giantring') * 0.12),
+    ball: BALL_RADIUS * Math.min(1.14, 1 + relic('giantring') * 0.07),
     flippers: Math.min(1.24, 1 + relic('spring') * 0.08),
     tilt: 1 - talent('steady') * 0.2,
     price: 1 - talent('haggle') * 0.12,

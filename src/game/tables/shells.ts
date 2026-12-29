@@ -34,8 +34,8 @@ const ledge = (top: number, corner: number): Wall => ({
   points: [
     [572, top],
     [541, corner],
-    [541, 772],
-    [572, 843],
+    [541, 766],
+    [572, 832],
   ],
   thick: 5,
   height: 30,

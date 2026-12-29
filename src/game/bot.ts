@@ -1,9 +1,11 @@
 import { Rng } from '../core/rng.ts';
 import type { Vec } from '../core/vec.ts';
 import type { Ball } from '../physics/ball.ts';
+import type { Blast } from './entities.ts';
 import type { Offer } from './offers.ts';
 import { newProfile, type Profile } from './profile.ts';
 import { Run } from './run.ts';
+import { until } from './systems/blasts.ts';
 
 /**
  * Plays like a person of a given skill, from 0 to 1: flips when the ball is on the bat,
@@ -17,6 +19,8 @@ export class Bot {
   private readonly due: (number | null)[] = [null, null];
   private rest = 0;
   private noise = 0;
+  /** Blows it means to throw back, and those it does not see in time. */
+  private readonly plans = new WeakMap<Blast, boolean>();
 
   constructor(seed: number, skill: number) {
     this.rng = new Rng(seed ^ 0x5eed);
@@ -35,6 +39,10 @@ export class Bot {
     else if (run.ready && c.phase === 'play' && c.living.length > 1) run.use();
     if (rng.chance(1 / 60)) this.noise = rng.range(-1, 1) * (1 - skill) * 40;
     const target = this.target(run);
+    for (const blast of c.blasts) {
+      if (!this.plans.has(blast)) this.plans.set(blast, rng.chance(skill * 0.85));
+      if (this.plans.get(blast) && until(blast) < 0.1) hold.fill(11);
+    }
     for (const s of [0, 1] as const) {
       const side = s === 0 ? -1 : 1;
       hold[s] = Math.max(0, (hold[s] as number) - 1);
@@ -63,6 +71,10 @@ export class Bot {
 
   private answer(run: Run, offer: Offer): void {
     if (offer.source !== 'market') {
+      if (run.hearts <= 2 && run.chamber.phase === 'play') {
+        run.decline('rest');
+        return;
+      }
       run.pick(this.rng.below(offer.choices.length));
       return;
     }
@@ -83,8 +95,8 @@ export class Bot {
   private onBat(b: Ball, side: -1 | 1, target: Vec | undefined): boolean {
     const mirrored = (x: number) => (side === -1 ? x - 196 : 400 - x);
     const along = mirrored(b.x);
-    const surface = 1022 + along * 0.51 - 22;
-    if (b.held || b.ride || along < 14 || along > 96 || b.y + b.vy * 0.03 < surface - 12 || b.y > surface + 26 || b.vy < -60) return false;
+    const surface = 1022 + along * 0.51 - 23;
+    if (b.held || b.ride || along < 14 || along > 100 || b.y + b.vy * 0.03 < surface - 12 || b.y > surface + 26 || b.vy < -60) return false;
     // Rolling outwards: a player who aims waits until the ball lies where the shot leads to the target.
     const outwards = side === -1 ? b.vx : -b.vx;
     if (outwards <= 0 || b.vy > 320 || !target || along > 74) return true;

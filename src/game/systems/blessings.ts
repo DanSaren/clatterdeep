@@ -2,6 +2,7 @@ import type { Ball } from '../../physics/ball.ts';
 import { type Chamber, TICK } from '../chamber.ts';
 import type { Foe } from '../entities.ts';
 import type { Element } from '../events.ts';
+import { heart } from './drops.ts';
 
 /** Lightning from foe to foe. */
 function lightning(c: Chamber, x: number, y: number, first: Foe, leaps: number, damage: number, struck = new Set<Foe>()): void {
@@ -90,51 +91,45 @@ export function strike(c: Chamber, ball: Ball, foe: Foe, speed: number): boolean
   }
   if (rng.chance(1 - 0.88 ** climb.relic('splinter'))) {
     const next = c.nearest(foe.x, foe.y, new Set([foe]));
-    if (next)
-      c.missiles.push({
-        ours: true,
-        element: 'rune',
-        x: foe.x,
-        y: foe.y,
-        vx: 0,
-        vy: -200,
-        damage: stats.might * 0.9,
-        target: next.id,
-        age: 0,
-        gone: false,
-      });
+    if (next) c.fling('rune', foe.x, foe.y, stats.might * 0.9, next, 0, -200);
   }
   // What falls no longer stands in the way.
   return !foe.gone && !(mind.plough > 0 && !foe.kind.guardian);
 }
 
-/** A flipper has struck the ball. */
-export function flipped(c: Chamber, ball: Ball, speed: number): void {
+/** The same stroke touches the ball several times; it counts once. */
+const STROKE = 0.18;
+
+/**
+ * A flipper has struck the ball. Every stroke throws light at whatever has come furthest down,
+ * so good hands count even when the ball goes astray. `at` is the place on the bat.
+ */
+export function flipped(c: Chamber, ball: Ball, speed: number, at: number): void {
   const { climb } = c;
+  const { might } = climb.stats;
   const mind = c.mind(ball);
-  climb.bus.emit({ type: 'shot', ball, speed });
+  const again = mind.flown < STROKE;
+  if (!again && !mind.met) c.dry++;
+  mind.flown = 0;
+  mind.met = false;
+  if (again) return;
+  const clean = speed > 900 && at > 0.42 && at < 0.9;
+  climb.bus.emit({ type: 'shot', ball, speed, clean });
+  if (c.combo) c.comboLeft = Math.max(c.comboLeft, 2.2);
   if (climb.boon('ram-flip')) mind.charged = true;
   if (climb.relic('spring')) mind.sprung = true;
   if (climb.boon('vixen-flip')) mind.trail = 2;
   if (climb.boon('toad-flip')) mind.plough = 1;
+  const lowest = c.lowest();
+  if (lowest) {
+    const damage = might * (0.25 + 0.3 * Math.min(1, speed / 1500));
+    c.fling('lamp', ball.x, ball.y - 8, damage, lowest, -140, -560);
+    if (clean) c.fling('lamp', ball.x, ball.y - 8, damage, c.lowest(new Set([lowest])) ?? lowest, 140, -560);
+  }
+  const near = c.nearest(ball.x, ball.y);
   const icicles = climb.boon('owl-flip');
-  const loose = (element: Element, damage: number, spread: number) => {
-    const foe = c.nearest(ball.x, ball.y);
-    c.missiles.push({
-      ours: true,
-      element,
-      x: ball.x,
-      y: ball.y - 10,
-      vx: spread * 260,
-      vy: -620,
-      damage,
-      target: foe?.id ?? 0,
-      age: 0,
-      gone: false,
-    });
-  };
-  if (icicles) for (const s of [-1, 0, 1]) loose('frost', climb.stats.might * icicles, s);
-  if (climb.heroId === 'fletcher') loose('arrow', climb.stats.might * 0.4, 0.3);
+  if (icicles) for (const s of [-1, 0, 1]) c.fling('frost', ball.x, ball.y - 10, might * icicles, near, s * 260, -620);
+  if (climb.heroId === 'fletcher') c.fling('arrow', ball.x, ball.y - 10, might * 0.6, near, 78, -620);
 }
 
 /** A bumper has been hit. */
@@ -149,18 +144,7 @@ export function bumped(c: Chamber, x: number, y: number): void {
     for (let i = 0; i < 3; i++) {
       const a = climb.rng.range(-2.6, -0.5);
       const foe = climb.rng.pick(c.living.length ? c.living : [null]);
-      c.missiles.push({
-        ours: true,
-        element: 'fire',
-        x,
-        y,
-        vx: Math.cos(a) * 340,
-        vy: Math.sin(a) * 340,
-        damage: might * coals,
-        target: foe?.id ?? 0,
-        age: 0,
-        gone: false,
-      });
+      c.fling('fire', x, y, might * coals, foe, Math.cos(a) * 340, Math.sin(a) * 340);
     }
   }
   const snap = climb.boon('owl-bump');
@@ -170,20 +154,6 @@ export function bumped(c: Chamber, x: number, y: number): void {
   }
   if (climb.rng.chance(climb.boon('toad-bump'))) c.drops.push(heart(x, y));
 }
-
-export const heart = (x: number, y: number) => ({
-  kind: 'heart' as const,
-  x,
-  y,
-  z: 10,
-  vx: 0,
-  vy: 0,
-  vz: 160,
-  value: 1,
-  age: 0,
-  homing: false,
-  gone: false,
-});
 
 export function nudged(c: Chamber, balls: readonly Ball[]): void {
   const { climb } = c;
@@ -276,18 +246,7 @@ export function tick(c: Chamber): void {
     if (foe) {
       c.arrows--;
       const ball = c.world.balls.find((b) => !b.held) ?? { x: 298, y: 900 };
-      c.missiles.push({
-        ours: true,
-        element: 'arrow',
-        x: ball.x,
-        y: ball.y,
-        vx: c.climb.rng.range(-400, 400),
-        vy: -500,
-        damage: might * 1.5,
-        target: foe.id,
-        age: 0,
-        gone: false,
-      });
+      c.fling('arrow', ball.x, ball.y, might * 1.5, foe, c.climb.rng.range(-400, 400), -500);
     }
   }
 }

@@ -1,4 +1,6 @@
+import { FOES } from '../game/content/foes.ts';
 import { SHELLS, type ShellId } from '../game/tables/shells.ts';
+import { brighten, gradeTable, silhouette } from './grade.ts';
 import { COS, px, py, SIN } from './view.ts';
 
 const urls = import.meta.glob<string>('../assets/*.webp', { eager: true, query: '?url', import: 'default' });
@@ -60,24 +62,70 @@ function fit(image: HTMLImageElement, scale: number): HTMLCanvasElement {
 }
 
 export type Tint = 'plain' | 'ice' | 'pale' | 'dark';
-const TINTS: Record<Exclude<Tint, 'plain'>, string> = {
-  ice: 'rgba(120,205,255,.62)',
-  pale: 'rgba(255,250,235,.8)',
-  dark: 'rgba(24,20,40,.6)',
+const TINTS: Record<Exclude<Tint, 'plain'>, readonly [colour: string, strength: number]> = {
+  ice: ['#78cdff', 0.6],
+  pale: ['#fff8e6', 0.88],
+  dark: ['#181428', 0.6],
 };
+
+/** How a sprite is set off from what lies behind it. */
+interface Edge {
+  /** Gets a dark line all around. */
+  readonly ink: (name: string) => boolean;
+  /** Gets a line of light along its upper edge as well. */
+  readonly rim: (name: string) => boolean;
+  readonly light: string;
+}
 
 /** A sheet of sprites at the size of the screen, with coloured copies made when first needed. */
 export class Sheet {
   readonly scale: number;
-  private readonly k: number;
-  private readonly frames: Atlas['frames'];
+  private readonly frames: Record<string, Frame> = {};
   private readonly copies: Partial<Record<Tint, HTMLCanvasElement>>;
 
-  constructor(name: string, image: HTMLImageElement, scale: number) {
+  constructor(name: string, image: HTMLImageElement, scale: number, edge?: Edge) {
     this.scale = scale;
-    this.k = scale / PAINTED;
-    this.frames = atlasList(name).frames;
-    this.copies = { plain: fit(image, scale) };
+    const painted = atlasList(name).frames;
+    const k = scale / PAINTED;
+    // Laid out anew, so that every sprite has room for its outline and none bleeds into the next.
+    const room = edge ? Math.ceil(2.4 * scale) + 1 : 1;
+    const width = Math.ceil(image.width * k) + 64;
+    let [x, y, row] = [0, 0, 0];
+    for (const [id, f] of Object.entries(painted).sort((a, b) => b[1].h - a[1].h)) {
+      const w = Math.ceil(f.w * k) + room * 2;
+      const h = Math.ceil(f.h * k) + room * 2;
+      if (x + w > width) {
+        x = 0;
+        y += row;
+        row = 0;
+      }
+      this.frames[id] = { x, y, w, h, ox: f.ox - room / scale, oy: f.oy - room / scale };
+      x += w;
+      row = Math.max(row, h);
+    }
+    const height = y + row;
+    const lay = (keep: (id: string) => boolean): HTMLCanvasElement => {
+      const [canvas, ctx] = surface(width, height);
+      ctx.imageSmoothingQuality = 'high';
+      for (const [id, f] of Object.entries(painted)) {
+        const at = this.frames[id] as Frame;
+        if (keep(id)) ctx.drawImage(image, f.x, f.y, f.w, f.h, at.x + room, at.y + room, f.w * k, f.h * k);
+      }
+      return canvas;
+    };
+    const plain = lay(() => true);
+    if (!edge) {
+      this.copies = { plain };
+      return;
+    }
+    brighten(plain, 1.2, 1.16);
+    const [whole, ctx] = surface(width, height);
+    const ink = silhouette(lay(edge.ink), '#0a0710');
+    const reach = 1.7 * scale;
+    for (let i = 0; i < 12; i++) ctx.drawImage(ink, Math.cos((i * Math.PI) / 6) * reach, Math.sin((i * Math.PI) / 6) * reach);
+    ctx.drawImage(silhouette(lay(edge.rim), edge.light), -0.35 * scale, -1.05 * scale);
+    ctx.drawImage(plain, 0, 0);
+    this.copies = { plain: whole };
   }
 
   has(name: string): boolean {
@@ -89,11 +137,14 @@ export class Sheet {
     if (tint === 'plain') return plain;
     let copy = this.copies[tint];
     if (!copy) {
+      const [colour, a] = TINTS[tint];
+      const [mask, first] = surface(plain.width, plain.height);
+      first.drawImage(plain, 0, 0);
+      silhouette(mask, colour);
       const [canvas, ctx] = surface(plain.width, plain.height);
       ctx.drawImage(plain, 0, 0);
-      ctx.globalCompositeOperation = 'source-atop';
-      ctx.fillStyle = TINTS[tint];
-      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      ctx.globalAlpha = a;
+      ctx.drawImage(mask, 0, 0);
       copy = canvas;
       this.copies[tint] = copy;
     }
@@ -104,16 +155,20 @@ export class Sheet {
   draw(ctx: CanvasRenderingContext2D, name: string, x: number, y: number, sx = 1, sy = sx, tint: Tint = 'plain'): void {
     const f = this.frames[name];
     if (!f) return;
-    const { k, scale } = this;
-    const w = f.w * k;
-    const h = f.h * k;
+    const { scale } = this;
     const image = this.copy(tint);
     if (sx === 1 && sy === 1) {
       // Whole pixels: a plain copy, as sharp as it was painted.
-      ctx.drawImage(image, f.x * k, f.y * k, w, h, Math.round((x + f.ox) * scale), Math.round((y + f.oy) * scale), w, h);
-    } else ctx.drawImage(image, f.x * k, f.y * k, w, h, (x + f.ox * sx) * scale, (y + f.oy * sy) * scale, w * sx, h * sy);
+      ctx.drawImage(image, f.x, f.y, f.w, f.h, Math.round((x + f.ox) * scale), Math.round((y + f.oy) * scale), f.w, f.h);
+    } else ctx.drawImage(image, f.x, f.y, f.w, f.h, (x + f.ox * sx) * scale, (y + f.oy * sy) * scale, f.w * sx, f.h * sy);
   }
 }
+
+/** What lies flat in the floor, or is part of a wall, needs no outline. */
+const FLAT = /^(arrow|door|crack|plunger|rune-2)/;
+const CREATURE = new RegExp(`^(${Object.keys(FOES).join('|')})-`);
+const LOCAL: Edge = { ink: (id) => !FLAT.test(id), rim: (id) => CREATURE.test(id), light: '#ffe9c4' };
+const THINGS: Edge = { ink: (id) => !FLAT.test(id), rim: () => false, light: '#ffffff' };
 
 /** How near each point of a table is to the eye, at one point to a unit. Walls hide balls with it. */
 export interface Depth {
@@ -190,6 +245,7 @@ export async function loadPlace(id: ShellId, scale: number): Promise<PlaceArt> {
   const depth = depths.get(id) ?? readDepth(near as HTMLImageElement);
   depths.set(id, depth);
   const base = fit(table as HTMLImageElement, scale);
+  gradeTable(id, base, depth, scale);
   shadeEdges(base);
   const [small, ctx] = surface(44, 64);
   ctx.drawImage(base, 0, 0, small.width, small.height);
@@ -198,8 +254,8 @@ export async function loadPlace(id: ShellId, scale: number): Promise<PlaceArt> {
     scale,
     table: base,
     rail: fit(rail as HTMLImageElement, scale),
-    local: new Sheet(id, local as HTMLImageElement, scale),
-    things: new Sheet('things', things as HTMLImageElement, scale),
+    local: new Sheet(id, local as HTMLImageElement, scale, LOCAL),
+    things: new Sheet('things', things as HTMLImageElement, scale, THINGS),
     depth,
     cutouts: cutouts(id, base, depth, scale),
     floor: { width: small.width, height: small.height, data: ctx.getImageData(0, 0, small.width, small.height).data },

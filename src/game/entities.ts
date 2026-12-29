@@ -82,6 +82,19 @@ export interface Missile {
   gone: boolean;
 }
 
+/** A blow on its way down to the flippers. */
+export interface Blast {
+  readonly foe: Foe;
+  readonly x: number;
+  y: number;
+  readonly from: number;
+  readonly speed: number;
+  readonly halves: number;
+  /** A guardian's reaches from wall to wall. */
+  readonly wide: boolean;
+  gone: boolean;
+}
+
 /** Burning ground. */
 export interface Patch {
   x: number;

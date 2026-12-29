@@ -77,6 +77,17 @@ const recipes = () => {
     saved: [0.5, notes([7, 12, 14], 0.06, harp)],
     level: [1.5, notes([0, 5, 9, 12, 17], 0.1, chime)],
     shrine: [1.8, notes([5, 9, 12, 16, 21, 24], 0.07, harp)],
+    surge: [
+      1.4,
+      (t) =>
+        sine(98 + 300 * Math.min(1, t * 1.6), t) * Math.min(1, t * 6) * fade(t, 2.6) * 0.4 +
+        bright() * Math.min(1, t * 3) * fade(t, 4.5) * 0.35,
+    ],
+    clean: [0.3, (t) => ring(1568, t, 12, [1, 2, 3.01]) * 0.5 + bright() * fade(t, 130) * 0.25],
+    parry: [1.1, (t) => ring(622, t, 4, [1, 1.5, 2.76, 4.1]) * 0.7 + boom(t) * fade(t, 9) * 0.6 + bright() * fade(t, 40) * 0.5],
+    deal: [0.3, (t) => mid() * Math.min(1, t * 40) * fade(t, 17) * 0.9 + harp(880, t) * fade(t, 5) * 0.35],
+    grand: [1.6, notes([3, 10, 15, 19, 22, 27], 0.055, chime)],
+    take: [1.4, (t) => boom(t) * fade(t, 8) * 0.6 + notes([0, 7, 12, 16, 19, 24], 0.045, harp)(t, 0) * 0.9 + bright() * fade(t, 22) * 0.2],
     ready: [1.2, notes([12, 19], 0.1, chime)],
     ability: [
       1.1,

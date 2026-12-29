@@ -15,7 +15,7 @@ export function ballPortrait(skin: number, size: number): HTMLCanvasElement {
     const ball = newBall(0, 0, 0, 13);
     roll(ball, 9, 5);
     const r = size / 2 - 1;
-    p.draw(ctx, skin, ball.spin, size / 2, size / 2, r, ratio, null, 0.3);
+    p.draw(ctx, skin, ball.spin, size / 2, size / 2, r, ratio, null);
   });
   return canvas;
 }

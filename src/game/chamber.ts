@@ -6,12 +6,13 @@ import { type Body, World } from '../physics/world.ts';
 import type { BoonId } from './content/boons.ts';
 import { flip, LAIR, LAYOUTS, type Place } from './content/places.ts';
 import type { RelicId } from './content/relics.ts';
-import type { Drop, Foe, Gate, Missile, Patch, PropState } from './entities.ts';
+import type { Blast, Drop, Foe, Gate, Missile, Patch, PropState } from './entities.ts';
 import type { Bus, Element } from './events.ts';
 import type { Stats } from './stats.ts';
 import { ballsTick, launchBall } from './systems/balls.ts';
+import { blastsTick } from './systems/blasts.ts';
 import * as blessings from './systems/blessings.ts';
-import { dropsTick, scatter } from './systems/drops.ts';
+import { dropsTick, heart, scatter } from './systems/drops.ts';
 import { foesTick } from './systems/foes.ts';
 import { missilesTick } from './systems/missiles.ts';
 import { makeProps, propsTick, touchProp } from './systems/props.ts';
@@ -30,6 +31,8 @@ export interface Climb {
   readonly seconds: number;
   readonly heroId: string;
   gold: number;
+  /** Share of the hearts that is missing. */
+  readonly hurt: number;
   boon(id: BoonId): number;
   relic(id: RelicId): number;
   spark(value: number): void;
@@ -51,10 +54,19 @@ export interface Mind {
   sprung: boolean;
   trail: number;
   plough: number;
+  /** Seconds since a flipper struck it, and whether it has met anything since. */
+  flown: number;
+  met: boolean;
+  /** Where it was last seen to move, and how long ago. */
+  x: number;
+  y: number;
+  still: number;
 }
 
 export const HEARTH = 800;
 export const TICK = 1 / 60;
+/** Hits in a row at which the mountain answers. */
+export const PEALS = [10, 20, 35, 50, 75, 100, 150, 200] as const;
 
 /** One table with everything that happens on it. */
 export class Chamber {
@@ -69,6 +81,7 @@ export class Chamber {
   drops: Drop[] = [];
   missiles: Missile[] = [];
   patches: Patch[] = [];
+  blasts: Blast[] = [];
   gates: Gate[] = [];
   readonly minds = new Map<number, Mind>();
   waves: Waves;
@@ -86,6 +99,10 @@ export class Chamber {
   combo = 0;
   comboLeft = 0;
   bestCombo = 0;
+  /** Shots in a row that met nothing: the light leans towards what they missed. */
+  dry = 0;
+  /** Seconds since each side's flippers were raised. */
+  readonly raised: [number, number] = [9, 9];
   /** Bulwark and Snowdrift. */
   bulwark = 0;
   drift = 0;
@@ -113,9 +130,11 @@ export class Chamber {
         if (body === this.shutter) {
           this.climb.bus.emit({ type: 'shutter', x: body.x, y: body.y });
           this.climb.glow(1.5);
+          this.meet(ball);
           return true;
         }
         const foe = body as Foe;
+        this.meet(ball);
         return 'maxHp' in foe ? blessings.strike(this, ball, foe, speed) : touchProp(this, ball, body as PropState, speed);
       },
       wall: (ball, _, speed, kicked) => {
@@ -123,11 +142,11 @@ export class Chamber {
           this.climb.bus.emit({ type: 'sling', x: ball.x, y: ball.y, side: ball.x < 298 ? -1 : 1 });
           this.climb.score(10);
           this.climb.glow(0.6);
-          this.shard(ball.x, ball.y, 1, 0.2);
+          if (ball.slung < 4) this.shard(ball.x, ball.y, 1, 0.2);
         } else if (speed > 220) this.climb.bus.emit({ type: 'wall', x: ball.x, y: ball.y, speed });
       },
-      flipper: (ball, flipper, speed) => {
-        if (Math.abs(flipper.omega) > 4) blessings.flipped(this, ball, speed);
+      flipper: (ball, flipper, speed, at) => {
+        if (Math.abs(flipper.omega) > 4) blessings.flipped(this, ball, speed, at);
       },
     });
     this.world.flipperPower = climb.stats.flippers;
@@ -171,7 +190,7 @@ export class Chamber {
   mind(ball: Ball): Mind {
     let mind = this.minds.get(ball.id);
     if (!mind) {
-      mind = { charged: false, sprung: false, trail: 0, plough: 0 };
+      mind = { charged: false, sprung: false, trail: 0, plough: 0, flown: 9, met: true, x: ball.x, y: ball.y, still: 0 };
       this.minds.set(ball.id, mind);
     }
     return mind;
@@ -184,11 +203,13 @@ export class Chamber {
       this.comboLeft -= TICK;
       if (this.comboLeft <= 0) this.combo = 0;
     }
+    this.world.spirit = 1 + Math.min(0.3, this.combo * 0.01);
     for (const key of ['safe', 'bulwark', 'drift', 'nudgeIn', 'tilted'] as const) this[key] = Math.max(0, this[key] - TICK);
     this.tilt = Math.max(0, this.tilt - 0.14 * TICK);
     for (let i = 0; i < this.gummed.length; i++) this.gummed[i] = Math.max(0, (this.gummed[i] as number) - TICK);
     wavesTick(this);
     foesTick(this);
+    blastsTick(this);
     blessings.tick(this);
     this.world.advance(TICK);
     ballsTick(this);
@@ -213,6 +234,7 @@ export class Chamber {
       if (flipper.pressed !== can) moved = true;
       flipper.pressed = can;
     });
+    if (moved && down) this.raised[side < 0 ? 0 : 1] = 0;
     if (moved) this.climb.bus.emit({ type: 'flip', side, up: down });
   }
 
@@ -270,6 +292,37 @@ export class Chamber {
     this.climb.score(points * this.times);
     this.climb.bus.emit({ type: 'combo', count: this.combo });
     blessings.rang(this);
+    const tier = PEALS.indexOf(this.combo as (typeof PEALS)[number]);
+    if (tier >= 0) this.peal(tier);
+  }
+
+  /** A long run of hits lets the whole mountain ring. */
+  private peal(tier: number): void {
+    const from = this.world.balls.find((b) => !b.held) ?? { x: 298, y: 600 };
+    this.climb.bus.emit({ type: 'peal', tier, count: this.combo, x: from.x, y: from.y });
+    this.climb.glow(5 + tier * 4);
+    this.shard(from.x, from.y, Math.min(9, 3 + tier), 0.8);
+    if (tier > 0 && this.climb.hurt > 0) this.drops.push(heart(from.x, from.y));
+  }
+
+  /** A level gained breaks out of the ball as light. */
+  surge(): void {
+    const from = this.world.balls.find((b) => !b.held) ?? { x: 298, y: 700 };
+    const r = 170;
+    this.climb.bus.emit({ type: 'surge', x: from.x, y: from.y, r });
+    for (const foe of this.living)
+      if (Math.hypot(foe.x - from.x, foe.y - from.y) < r + foe.r) this.harm(foe, this.climb.stats.might, 'lamp');
+  }
+
+  /** The ball has met something worth meeting. */
+  meet(ball: Ball): void {
+    this.mind(ball).met = true;
+    this.dry = 0;
+  }
+
+  /** Sends something of ours through the air. Without a foe in mind it finds one by itself. */
+  fling(element: Element, x: number, y: number, damage: number, foe: Foe | null, vx: number, vy: number): void {
+    this.missiles.push({ ours: true, element, x, y, vx, vy, damage, target: foe?.id ?? 0, age: 0, gone: false });
   }
 
   /** Score is multiplied by the combo, up to tenfold. */
@@ -327,19 +380,7 @@ export class Chamber {
       const foe = this.nearest(x, y, struck) ?? this.nearest(x, y);
       if (!foe) return;
       struck.add(foe);
-      const damage = this.climb.stats.might * share;
-      this.missiles.push({
-        ours: true,
-        element: 'rune',
-        x,
-        y,
-        vx: this.climb.rng.range(-240, 240),
-        vy: -260,
-        damage,
-        target: foe.id,
-        age: 0,
-        gone: false,
-      });
+      this.fling('rune', x, y, this.climb.stats.might * share, foe, this.climb.rng.range(-240, 240), -260);
     }
   }
 
@@ -354,6 +395,13 @@ export class Chamber {
         best = foe;
       }
     }
+    return best;
+  }
+
+  /** The foe that is nearest to doing harm. */
+  lowest(not: ReadonlySet<Foe> = new Set()): Foe | null {
+    let best: Foe | null = null;
+    for (const foe of this.foes) if (!foe.gone && foe.state !== 'digs' && !not.has(foe) && (!best || foe.y > best.y)) best = foe;
     return best;
   }
 

@@ -1,6 +1,6 @@
 import { Rng } from '../core/rng.ts';
 import { Chamber, type Climb } from './chamber.ts';
-import { BOONS, type BoonId } from './content/boons.ts';
+import { type BeastId, BOONS, type BoonId } from './content/boons.ts';
 import type { FoeId } from './content/foes.ts';
 import { type Hero, heroOf } from './content/heroes.ts';
 import { CHAMBERS, PLACES, type Place } from './content/places.ts';
@@ -10,6 +10,7 @@ import { Bus, type Element } from './events.ts';
 import { type Choice, type Offer, offerBoons, offerMarket, offerRelics, pickRelic, randomBeast } from './offers.ts';
 import type { Profile } from './profile.ts';
 import { boonValue, derive, type Pack, type Stats } from './stats.ts';
+import { heart } from './systems/drops.ts';
 import { cleared, planWaves } from './systems/waves.ts';
 import { GATES } from './tables/shape.ts';
 
@@ -18,6 +19,8 @@ export const sparksFor = (level: number): number => 9 + level * 6;
 const GLOW = 100;
 /** A wound leaves a moment to breathe. */
 const MERCY = 0.9;
+/** Halves mended by whoever would rather sit down than be blessed. */
+const REST = 3;
 
 export interface Tale {
   won: boolean;
@@ -63,6 +66,8 @@ export class Run implements Climb {
   private mercy = 0;
   private gate: Gate | null = null;
   private wasReady = false;
+  /** Grows with every foe felled, faster for the wounded; full, it leaves a heart behind. */
+  private kindness = 0;
 
   constructor(profile: Profile, seed: number) {
     this.seed = seed;
@@ -84,6 +89,9 @@ export class Run implements Climb {
   }
   get place(): Place {
     return PLACES[Math.min(PLACES.length - 1, Math.floor(this.stage / CHAMBERS))] as Place;
+  }
+  get hurt(): number {
+    return 1 - this.hearts / this.maxHearts;
   }
   get offer(): Offer | null {
     return this.offers[0] ?? null;
@@ -132,7 +140,9 @@ export class Run implements Climb {
     this.gold += gold;
   }
   glow(amount: number): void {
-    this.charge = Math.min(GLOW, this.charge + amount * this.stats.fill);
+    // Several balls share one light, or they would call each other for ever.
+    const balls = Math.max(1, this.chamber.world.balls.filter((b) => !b.held).length);
+    this.charge = Math.min(GLOW, this.charge + (amount * this.stats.fill) / balls);
     if (this.ready && !this.wasReady) {
       this.wasReady = true;
       this.bus.emit({ type: 'ready' });
@@ -145,6 +155,8 @@ export class Run implements Climb {
       this.level++;
       this.owed++;
       this.bus.emit({ type: 'level', level: this.level });
+      this.mend(1);
+      this.chamber.surge();
     }
   }
   mend(halves: number): void {
@@ -184,6 +196,11 @@ export class Run implements Climb {
   felled(foe: Foe): void {
     this.felledCount[foe.kind.id] = (this.felledCount[foe.kind.id] ?? 0) + 1;
     this.felledTotal++;
+    this.kindness += 0.02 + 0.09 * this.hurt;
+    if (this.kindness >= 1 && this.hurt > 0) {
+      this.kindness = 0;
+      this.chamber.drops.push(heart(foe.x, foe.y));
+    }
     const every = Math.max(5, 14 - (this.relic('fang') - 1) * 3);
     if (this.relic('fang') && this.felledTotal % every === 0) this.mend(1);
     if (this.relic('anvil') && this.felledTotal % 12 === 0) {
@@ -232,6 +249,7 @@ export class Run implements Climb {
     const { chamber } = this;
     chamber.phase = 'quiet';
     chamber.missiles = [];
+    chamber.blasts = [];
     this.mend(1 + this.boon('toad-bounty'));
     this.score(500 * (this.stage + 1));
     if (this.stage === STAGES - 1) {
@@ -250,11 +268,10 @@ export class Run implements Climb {
     const { rng, stage } = this;
     const step = stage % CHAMBERS;
     if (step === CHAMBERS - 1) return [{ kind: 'guardian' }];
-    const hurt = 1 - this.hearts / this.maxHearts;
     const kinds: [Reward, number][] = [
       [{ kind: 'relic' }, 3],
       [{ kind: 'gold', amount: 45 + stage * 7 }, 1.2],
-      [{ kind: 'heart', halves: 4 }, 0.5 + hurt * 4],
+      [{ kind: 'heart', halves: 4 }, 0.5 + this.hurt * 4],
       [{ kind: 'market' }, this.gold > 45 ? 2 : 0.3],
       [{ kind: 'dread' }, stage >= 1 && step < CHAMBERS - 2 ? 1.6 : 0],
     ];
@@ -319,6 +336,7 @@ export class Run implements Climb {
       this.pack.boons.set(choice.boon, choice.held);
       if (choice.boon === 'toad-gift') this.chamber.hide = Math.max(this.chamber.hide, this.boon('toad-gift'));
       this.refresh();
+      this.bus.emit({ type: 'blessed', boon: choice.boon, beast: BOONS[choice.boon].beasts[0] as BeastId });
     } else if (choice.kind === 'relic') this.addRelic(choice.relic);
     this.nextOffer();
   }
@@ -331,10 +349,13 @@ export class Run implements Climb {
     else this.mend(choice.halves);
   }
 
-  /** Walking on without a blessing is worth a little gold. */
-  decline(): void {
+  /** Walking on without a blessing is worth a little gold, or a rest. */
+  decline(instead: 'gold' | 'rest' = 'gold'): void {
     if (!this.offer) return;
-    if (this.offer.source !== 'market') this.earn(15);
+    if (this.offer.source !== 'market') {
+      if (instead === 'rest') this.mend(REST);
+      else this.earn(15);
+    }
     this.nextOffer();
   }
 

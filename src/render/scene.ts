@@ -7,11 +7,14 @@ import { LIFT } from '../game/systems/foes.ts';
 import { chestPrice } from '../game/systems/props.ts';
 import { GATES } from '../game/tables/shape.ts';
 import type { Ball } from '../physics/ball.ts';
+import { air, blows, Emblem } from './ambience.ts';
 import { loadPlace, type PlaceArt, picture, Sheet, surface, type Tint } from './assets.ts';
 import { BallPainter } from './ballart.ts';
-import { Effects, light } from './fx.ts';
+import { BallView } from './ballview.ts';
+import { Effects, stamp } from './fx.ts';
 import { react } from './reactions.ts';
-import { COS, FRAME, px, py, SIN } from './view.ts';
+import { beam, circle, light } from './shapes.ts';
+import { COS, FRAME, px, py } from './view.ts';
 
 export const REWARD_ART: Record<Reward['kind'], { icon: string; label: string; colour: string }> = {
   beast: { icon: '', label: '', colour: '#ffffff' },
@@ -81,7 +84,8 @@ export class Scene {
   shrineGlow = 0;
   /** Called with a dim picture of the surroundings whenever the climb reaches another place. */
   onPlace: (backdrop: string) => void = () => {};
-  private painter: BallPainter | null = null;
+  private balls: BallView | null = null;
+  private readonly emblem = new Emblem();
   private readonly ctx: CanvasRenderingContext2D;
   private readonly before = new Map<number, { x: number; y: number; z: number }>();
   private scale = 0;
@@ -108,6 +112,7 @@ export class Scene {
     this.run = run;
     this.fx.clear();
     this.before.clear();
+    this.balls?.clear();
     this.off = run.bus.on((event) => react(this, run, event));
   }
 
@@ -135,7 +140,7 @@ export class Scene {
     const { scale } = this;
     const [art, icons, skins] = await Promise.all([loadPlace(id, scale), picture('icons'), picture('balls')]);
     if (this.wanted !== key) return;
-    this.painter ??= new BallPainter(skins);
+    this.balls ??= new BallView(new BallPainter(skins));
     this.icons ??= new Sheet('icons', icons, scale);
     this.art = art;
     this.canvas.width = art.table.width;
@@ -154,11 +159,13 @@ export class Scene {
       } else this.before.set(ball.id, { x: ball.x, y: ball.y, z: ball.z });
     }
     if (this.before.size > 40) this.before.clear();
+    if (this.run) this.balls?.remember(this.run.chamber);
   }
 
   tick(dt: number): void {
     this.time += dt;
     this.fx.tick(dt);
+    this.emblem.tick(this.run?.chamber.combo ?? 0, dt);
     this.shake = Math.max(0, this.shake - dt * 26);
     this.tiltX *= 0.86;
     this.tiltY *= 0.86;
@@ -184,9 +191,14 @@ export class Scene {
     ctx.setTransform(1, 0, 0, 1, dx, dy);
     ctx.drawImage(art.table, 0, 0);
     this.floor(c, run, art);
+    this.emblem.draw(ctx, c, s);
+    this.fx.under(ctx, s);
+    this.balls?.pool(ctx, c, run, s);
     this.actors(c, run, art, alpha);
     this.lamps(c, art);
-    this.fx.draw(ctx, s);
+    air(ctx, art.id, this.time, s);
+    blows(ctx, c, this.time, s);
+    this.fx.draw(ctx, s, art.local, this.icons);
     if (c.phase === 'quiet') this.signs(c, art);
   }
 
@@ -197,6 +209,14 @@ export class Scene {
     const [sx, sy] = c.shell.shrine;
     const pulse = 0.6 + 0.4 * Math.sin(this.time * 5);
     this.insert(art, sx, sy + 92, run.owed > 0, pulse);
+    if (this.shrineGlow > 0.02) {
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.globalAlpha = this.shrineGlow * (0.55 + 0.2 * pulse);
+      stamp(ctx, circle('#ffcf6a'), sx, sy + 30, 60, this.time * 0.6, this.scale);
+      ctx.globalAlpha = 1;
+      ctx.globalCompositeOperation = 'source-over';
+    }
+    for (const foe of c.foes) this.menace(foe);
     const mouth = c.shell.rail.path[0] as readonly [number, number, number];
     this.insert(art, mouth[0], mouth[1] + 62, c.phase === 'play' && c.living.length > 3, pulse);
     for (const g of c.gates) this.insert(art, g.x, 142, true, pulse);
@@ -206,12 +226,43 @@ export class Scene {
       ctx.globalAlpha = 0.55 * k * (0.8 + 0.2 * Math.sin(this.time * 17 + p.x));
       this.glow('#ff7a28', p.x, p.y, 2, p.r * 1.5);
       if (Math.random() < 0.16)
-        this.fx.spray(p.x, p.y, 2, 1, Math.random() < 0.5 ? '#ffb040' : '#ff6a20', p.r * 1.2, { life: 0.5, weight: -60, up: 0.8, size: 3 });
+        this.fx.spray(p.x, p.y, 2, 1, Math.random() < 0.5 ? '#ffb040' : '#ff6a20', p.r * 1.2, {
+          life: 0.5,
+          weight: -60,
+          up: 0.8,
+          size: 3,
+          kind: 'ember',
+        });
     }
     ctx.globalAlpha = 1;
     ctx.globalCompositeOperation = 'source-over';
     if (c.drift > 0) this.bar(116, 480, 806, Math.min(1, c.drift), '#bfe8ff', '#5aa8e8');
     if (c.bulwark > 0) this.bar(190, 406, 1090, Math.min(1, c.bulwark), '#ffe9a0', '#ffb040');
+  }
+
+  /** Everything that means harm stands in a red light. A guardian about to strike sets the floor alight. */
+  private menace(foe: Foe): void {
+    if (foe.gone) return;
+    const { ctx } = this;
+    const guard = foe.kind.guardian;
+    const angry = foe.state === 'winds' || foe.state === 'strikes';
+    ctx.drawImage(
+      this.shadow,
+      (px(foe.x) - foe.r * 1.5) * this.scale,
+      (py(foe.y) - foe.r * 0.9) * this.scale,
+      foe.r * 3.3 * this.scale,
+      foe.r * 2 * this.scale,
+    );
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.globalAlpha = (angry ? 0.75 + 0.2 * Math.sin(this.time * 18) : 0.8) * Math.min(1, foe.state === 'digs' ? foe.t : 1);
+    this.glow(foe.frozen > 0 ? '#5ab4ff' : '#ff4228', foe.x, foe.y + foe.r * 0.2, 0, foe.r * (angry ? 3 : 2.5));
+    if (guard && foe.state === 'winds') {
+      const t = Math.min(1, foe.t / guard.warning);
+      ctx.globalAlpha = 0.35 + 0.6 * t;
+      stamp(ctx, circle('#ff5a34'), foe.x, foe.y + 10, 60 + 110 * t, -this.time * (0.6 + 2 * t), this.scale);
+    }
+    ctx.globalAlpha = 1;
+    ctx.globalCompositeOperation = 'source-over';
   }
 
   /** An arrow of glass in the floor. */
@@ -278,7 +329,7 @@ export class Scene {
         y: d.y,
         paint: () => {
           const name = d.kind === 'gold' ? `coin-${Math.floor(this.time * 9 + d.x) % 6}` : d.kind === 'spark' ? 'mote' : 'heart';
-          const big = d.kind === 'heart' ? 1.25 : 1 + Math.min(0.7, d.value * 0.05);
+          const big = d.kind === 'heart' ? 1.5 : 1 + Math.min(0.7, d.value * 0.05);
           art.things.draw(ctx, name, px(d.x), py(d.y, d.z + (d.kind === 'gold' ? 0 : 3 + Math.sin(this.time * 5 + d.x) * 2)), big);
         },
       });
@@ -319,26 +370,13 @@ export class Scene {
   }
 
   private ball(c: Chamber, run: Run, art: PlaceArt, ball: Ball, alpha: number): void {
-    const { ctx, painter } = this;
-    if (!painter) return;
+    if (!this.balls) return;
     const seat = this.before.get(ball.id);
     const near = seat && Math.hypot(seat.x - ball.x, seat.y - ball.y) < 60;
     const x = near ? lerp(seat.x, ball.x, alpha) : ball.x;
     const y = near ? lerp(seat.y, ball.y, alpha) : ball.y;
     const z = near ? lerp(seat.z, ball.z, alpha) : ball.z;
-    const s = this.scale;
-    const r = ball.r;
-    const mind = c.minds.get(ball.id);
-    ctx.drawImage(this.shadow, (px(x) - r * 1.15 + 5) * s, (py(y) - r * 1.05) * s, r * 2.7 * s, r * 2 * s);
-    if (run.hero.skin === 2 || mind?.charged || (mind?.plough ?? 0) > 0) {
-      ctx.globalCompositeOperation = 'lighter';
-      ctx.globalAlpha = 0.5;
-      this.glow(mind?.charged ? '#7aa8ff' : (mind?.plough ?? 0) > 0 ? '#8cff70' : '#ffb850', x, y, z + r, r * 2.6);
-      ctx.globalAlpha = 1;
-      ctx.globalCompositeOperation = 'source-over';
-    }
-    const warm = c.phase === 'quiet' ? 0.4 : 0.15;
-    painter.draw(ctx, run.hero.skin, ball.spin, px(x), py(y, z + r), r, s, { art, near: y * SIN + (z + r) * COS }, warm);
+    this.balls.draw(this.ctx, c, run, art, ball, x, y, z, this.time);
   }
 
   private missile(art: PlaceArt, m: Chamber['missiles'][number]): void {
@@ -356,17 +394,18 @@ export class Scene {
       moss: '#a0e060',
       arrow: '#ffe2a0',
       rune: '#7cf0ff',
+      lamp: '#ffcf6a',
       iron: '#ffffff',
     }[m.element];
     const speed = Math.hypot(m.vx, m.vy) || 1;
-    const tail = m.element === 'arrow' ? 26 : 15;
+    const tail = m.element === 'arrow' ? 34 : m.element === 'lamp' ? 30 : 20;
     ctx.globalCompositeOperation = 'lighter';
     ctx.lineCap = 'round';
     const [x, y] = [px(m.x), py(m.y, 12)];
     const [ex, ey] = [x - (m.vx / speed) * tail, y - (m.vy / speed) * tail * COS];
     for (const [width, a] of [
-      [7, 0.25],
-      [2.6, 1],
+      [9, 0.32],
+      [3, 1],
     ] as const) {
       ctx.globalAlpha = a;
       ctx.strokeStyle = width > 5 ? colour : '#ffffff';
@@ -376,8 +415,8 @@ export class Scene {
       ctx.lineTo(ex * s, ey * s);
       ctx.stroke();
     }
-    ctx.globalAlpha = 0.6;
-    this.glow(colour, m.x, m.y, 12, 16);
+    ctx.globalAlpha = 0.85;
+    this.glow(colour, m.x, m.y, 12, 22);
     ctx.globalAlpha = 1;
     ctx.globalCompositeOperation = 'source-over';
   }
@@ -405,6 +444,7 @@ export class Scene {
           weight: -130,
           up: 1.4,
           size: 4,
+          kind: 'ember',
         });
     } else if (prop.kind === 'chest') {
       const word = prop.free ? 'coffer' : 'chest';
@@ -447,7 +487,7 @@ export class Scene {
       const back = 1 + 1.4 * (t - 1) ** 3 + 0.5 * (t - 1) ** 2;
       sy *= Math.max(0.02, back * t);
       sx *= 0.6 + 0.4 * t;
-      if (Math.random() < 0.5) this.fx.spray(foe.x, foe.y + 4, 2, 1, '#6a5a48', guard ? 120 : 60, { bright: false, life: 0.5, size: 4 });
+      if (Math.random() < 0.5) this.fx.spray(foe.x, foe.y + 4, 2, 1, '#6a5a48', guard ? 120 : 60, { kind: 'dust', life: 0.5, size: 4 });
     } else if (foe.state === 'strikes') {
       const beat = foe.t % (LIFT + 3.6);
       if (beat < LIFT) {
@@ -472,8 +512,15 @@ export class Scene {
     const tint: Tint = foe.frozen > 0 ? 'ice' : foe.state === 'lies' ? 'dark' : foe.hurt < 0.06 ? 'pale' : 'plain';
     art.local.draw(ctx, name, x, y, sx, sy, tint);
     if (foe.burn.left > 0 && Math.random() < 0.4)
-      this.fx.spray(foe.x, foe.y, 18, 1, Math.random() < 0.5 ? '#ffb040' : '#ff6a20', 26, { life: 0.45, weight: -120, up: 1.2, size: 3.4 });
-    if (foe.chill > 0 && Math.random() < 0.12) this.fx.spray(foe.x, foe.y, 26, 1, '#c8f0ff', 26, { life: 0.6, weight: 90, size: 2.2 });
+      this.fx.spray(foe.x, foe.y, 18, 1, Math.random() < 0.5 ? '#ffb040' : '#ff6a20', 26, {
+        life: 0.45,
+        weight: -120,
+        up: 1.2,
+        size: 4,
+        kind: 'ember',
+      });
+    if (foe.chill > 0 && Math.random() < 0.12)
+      this.fx.spray(foe.x, foe.y, 26, 1, '#c8f0ff', 26, { life: 0.8, weight: 60, size: 3.4, kind: 'flake' });
     if (foe.guard > 0 && !guard) {
       // Shields are counted in studs over the head.
       for (let i = 0; i < foe.guard; i++) {
@@ -486,9 +533,9 @@ export class Scene {
       const w = foe.r * 1.7;
       const top = y - foe.r * 2.45;
       ctx.fillStyle = 'rgba(14,10,16,.85)';
-      ctx.fillRect((x - w / 2 - 1) * s, (top - 1) * s, (w + 2) * s, 5 * s);
-      ctx.fillStyle = foe.state === 'lies' ? '#8fb0c8' : '#e2483c';
-      ctx.fillRect((x - w / 2) * s, top * s, w * clamp(foe.hp / foe.maxHp, 0, 1) * s, 3 * s);
+      ctx.fillRect((x - w / 2 - 1.5) * s, (top - 1.5) * s, (w + 3) * s, 7 * s);
+      ctx.fillStyle = foe.state === 'lies' ? '#8fb0c8' : '#ff5a44';
+      ctx.fillRect((x - w / 2) * s, top * s, w * clamp(foe.hp / foe.maxHp, 0, 1) * s, 4 * s);
     }
     if (foe.held > 0 && foe.state !== 'digs') this.stars(foe, x, y);
   }
@@ -529,12 +576,22 @@ export class Scene {
     ctx.globalCompositeOperation = 'lighter';
     ctx.globalAlpha = (0.32 + this.shrineGlow * 0.6) * flicker;
     this.glow('#ffb04a', sx, sy - 28, 44, 46 + this.shrineGlow * 30);
+    if (this.shrineGlow > 0.02) {
+      ctx.globalAlpha = this.shrineGlow * (0.5 + 0.12 * Math.sin(this.time * 3));
+      const [w, tall] = [44 * this.scale, 250 * this.scale];
+      ctx.drawImage(beam('#ffc860'), px(sx) * this.scale - w / 2, py(sy + 34) * this.scale - tall * 0.95, w, tall);
+    }
+    for (const d of c.drops) {
+      if (d.kind === 'gold') continue;
+      ctx.globalAlpha = d.kind === 'heart' ? 0.7 + 0.2 * Math.sin(this.time * 6) : 0.5;
+      this.glow(d.kind === 'heart' ? '#ff5a7a' : '#6cf0c0', d.x, d.y, d.z + 6, d.kind === 'heart' ? 34 : 15);
+    }
     ctx.globalAlpha = 0.34 * flicker;
     for (const x of [147, 473]) this.glow('#ffb04a', x, 78, 118, 34);
     for (const prop of c.props) {
       if (prop.kind === 'bumper' && prop.touched < 0.3) {
-        ctx.globalAlpha = (0.3 - prop.touched) * 2.6;
-        this.glow(art.id === 'frost' ? '#6cc8ff' : '#ff8a3c', prop.x, prop.y, 16, 62);
+        ctx.globalAlpha = (0.3 - prop.touched) * 3.2;
+        this.glow(art.id === 'frost' ? '#6cc8ff' : '#ff8a3c', prop.x, prop.y, 16, 84);
       } else if (prop.kind === 'torch' && prop.done) {
         ctx.globalAlpha = 0.6 * flicker;
         this.glow('#ff9a3a', prop.x, prop.y, 28, 56);
@@ -547,7 +604,12 @@ export class Scene {
     ctx.globalAlpha = 1;
     ctx.globalCompositeOperation = 'source-over';
     if (c.phase === 'quiet' && Math.random() < 0.35)
-      this.fx.spray(60 + Math.random() * 480, 200 + Math.random() * 700, 0, 1, '#ffe6b0', 10, { life: 1.4, weight: -80, size: 2 });
+      this.fx.spray(60 + Math.random() * 480, 200 + Math.random() * 700, 0, 1, '#ffe6b0', 10, {
+        life: 1.4,
+        weight: -80,
+        size: 3,
+        kind: 'ember',
+      });
   }
 
   /** What waits behind each open door. */

@@ -20,10 +20,12 @@ const until = async (what: string, check: () => Promise<boolean>, seconds = 12):
   throw new Error(`Waited in vain: ${what}`);
 };
 
+const DEALT = 800;
+
 const parts: Record<string, (page: Page) => Promise<void>> = {
   /** Launching, flipping, nudging and pausing with real keys. */
   async keys(page) {
-    await press(page, 'Climb');
+    await page.keyboard.press('Enter');
     assert.equal(await state(page, (app) => app.mode), 'play');
     await until('the lesson about launching', () =>
       page.evaluate(() => document.querySelector('.tip.shown')?.textContent?.startsWith('Hold Space') ?? false),
@@ -68,13 +70,15 @@ const parts: Record<string, (page: Page) => Promise<void>> = {
       if (gate) run.enter(gate);
     });
     await page.waitForSelector('.veil:not([hidden]) .card');
-    await sleep(600);
+    // The cards are dealt first, and a chosen one has its moment.
+    await sleep(DEALT);
     await page.keyboard.press('KeyD');
     assert.equal(await page.evaluate(() => [...document.querySelectorAll('.card')].findIndex((c) => c.classList.contains('marked'))), 1);
     await page.keyboard.press('Space');
+    await until('the blessing', () => state(page, (app) => app.run.pack.boons.size === 1));
     // Whatever the door itself gives: step back past the first card to the last button, and leave.
     for (let i = 0; i < 4 && (await state(page, (app) => app.run.offer !== null)); i++) {
-      await sleep(600);
+      await sleep(DEALT);
       await page.keyboard.press('KeyA');
       await page.keyboard.press('Space');
     }

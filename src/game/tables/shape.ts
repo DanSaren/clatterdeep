@@ -2,7 +2,7 @@ import type { Point } from '../../core/vec.ts';
 
 /** The table lies on a slope: x to the right, y towards the player, z up from the wood. */
 export const TABLE = { width: 640, height: 1180, top: 80, left: 24, right: 572, centre: 298 } as const;
-export const BALL_RADIUS = 13;
+export const BALL_RADIUS = 14;
 
 export type WallKind = 'guide' | 'rubber' | 'stone' | 'post' | 'lane';
 

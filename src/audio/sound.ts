@@ -4,6 +4,9 @@ import type { Settings } from '../platform/store.ts';
 import { forge, type SoundName } from './foundry.ts';
 import { Music } from './music.ts';
 
+/** Five tones that fit together in any order. */
+const SCALE = [0, 2, 4, 7, 9] as const;
+
 /** Plays what is heard: small sounds for what happens, and the music underneath. */
 export class Sound {
   private readonly settings: Settings;
@@ -17,6 +20,8 @@ export class Sound {
   /** Sparks climb a scale while they keep coming. */
   private run = 0;
   private runAt = 0;
+  /** Bumpers climb the same scale as the combo grows. */
+  private combo = 0;
 
   constructor(settings: Settings) {
     this.settings = settings;
@@ -88,18 +93,37 @@ export class Sound {
     this.hit('click', 0.7);
   }
 
+  /** Cards on the table: dealt, revealed as something rare, taken. */
+  cue(name: 'deal' | 'grand' | 'take', step: number): void {
+    if (name === 'deal') this.hit('deal', 0.5, 298, 1 + step * 0.12);
+    else if (name === 'grand') this.hit('grand', 0.6, 298, 1 + step * 0.06);
+    else this.hit('take', 0.8, 298, 1 + step * 0.05);
+  }
+
+  /** Two notes up the scale for every few hits in a row. */
+  private rise(): number {
+    const step = Math.min(14, Math.floor(this.combo / 2));
+    return 2 ** (((SCALE[step % 5] as number) + Math.floor(step / 5) * 12) / 24);
+  }
+
   hear(e: GameEvent): void {
     switch (e.type) {
+      case 'combo':
+        this.combo = e.count;
+        break;
       case 'flip':
         this.hit(e.up ? 'flip' : 'flop', e.up ? 0.5 : 0.25, e.side < 0 ? 200 : 400);
         break;
       case 'shot':
         this.hit('knock', Math.min(0.5, e.speed / 2600), e.ball.x, 1.3);
+        if (e.clean) this.hit('clean', 0.4, e.ball.x, 1, 0.1);
         break;
       case 'hit':
         if (e.crit) this.hit('crit', 0.8, e.x);
-        else if (e.direct) this.hit('hit', 0.7, e.x, e.foe.kind.guardian ? 0.75 : 1);
-        else if (e.element === 'rune' || e.element === 'arrow') this.hit('wall', 0.5, e.x, 1.2, 0.06);
+        else if (e.direct) {
+          this.hit('hit', 0.7, e.x, e.foe.kind.guardian ? 0.75 : 1);
+          if (this.combo > 3) this.hit('spark', 0.35, e.x, this.rise() * 0.75);
+        } else if (e.element === 'rune' || e.element === 'arrow') this.hit('wall', 0.5, e.x, 1.2, 0.06);
         break;
       case 'glance':
         this.hit('glance', 0.55, e.x);
@@ -113,7 +137,7 @@ export class Sound {
         break;
       case 'bumper': {
         const name = { moss: 'bumperMoss', forge: 'bumperForge', frost: 'bumperFrost' } as const;
-        this.hit(name[this.place], 0.6, e.prop.x);
+        this.hit(name[this.place], 0.65, e.prop.x, this.rise());
         break;
       }
       case 'shutter':
@@ -156,13 +180,23 @@ export class Sound {
           const now = performance.now();
           this.run = now - this.runAt < 500 ? Math.min(14, this.run + 1) : 0;
           this.runAt = now;
-          const step = [0, 2, 4, 7, 9][this.run % 5] as number;
+          const step = SCALE[this.run % 5] as number;
           this.hit('spark', 0.3, e.drop.x, 2 ** ((step + Math.floor(this.run / 5) * 12) / 12 - 0.6), 0.045);
         }
         break;
       }
       case 'level':
-        this.hit('level', 0.7);
+        this.hit('level', 0.8);
+        this.hit('surge', 0.6);
+        break;
+      case 'parry':
+        this.hit('parry', e.wide ? 0.9 : 0.5, e.x, e.wide ? 0.8 : 1.15);
+        break;
+      case 'brace':
+        this.hit('glance', 0.6, e.x, 0.7);
+        break;
+      case 'peal':
+        this.hit('runes', 0.55, e.x, 2 ** (Math.min(6, e.tier) / 6 - 0.2));
         break;
       case 'shrine':
         this.hit('shrine', 0.7);

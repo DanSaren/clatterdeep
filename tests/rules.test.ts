@@ -12,12 +12,15 @@ import { TALENTS } from '../src/game/content/talents.ts';
 import type { GameEvent } from '../src/game/events.ts';
 import { offerBoons } from '../src/game/offers.ts';
 import { newProfile } from '../src/game/profile.ts';
-import { Run, STAGES } from '../src/game/run.ts';
+import { Run, STAGES, sparksFor } from '../src/game/run.ts';
 import { derive, type Pack } from '../src/game/stats.ts';
+import { EARLY, until } from '../src/game/systems/blasts.ts';
+import { flipped } from '../src/game/systems/blessings.ts';
 import { spawn } from '../src/game/systems/foes.ts';
+import { BALL_RADIUS } from '../src/game/tables/shape.ts';
 import { SHELLS } from '../src/game/tables/shells.ts';
 import { newBall } from '../src/physics/ball.ts';
-import { World } from '../src/physics/world.ts';
+import { TOP_SPEED, World } from '../src/physics/world.ts';
 
 const silent = { body: () => true, wall() {}, flipper() {} };
 
@@ -25,7 +28,7 @@ for (const shell of Object.values(SHELLS)) {
   test(`${shell.id}: a launched ball always comes into play`, () => {
     for (let power = 0; power <= 1; power += 0.1) {
       const world = new World(shell, silent);
-      const ball = newBall(1, 600, 1096, 13);
+      const ball = newBall(1, 600, 1096, BALL_RADIUS);
       ball.vy = -(1330 + 370 * power);
       world.balls = [ball];
       let inPlay = false;
@@ -40,7 +43,7 @@ for (const shell of Object.values(SHELLS)) {
   test(`${shell.id}: a raised flipper holds a ball still`, () => {
     for (const x of [90, 506]) {
       const world = new World(shell, silent);
-      const ball = newBall(1, x, 860, 13);
+      const ball = newBall(1, x, 860, BALL_RADIUS);
       world.balls = [ball];
       for (const f of world.flippers) f.pressed = true;
       world.advance(5);
@@ -52,9 +55,9 @@ for (const shell of Object.values(SHELLS)) {
     const rng = new Rng(7);
     const world = new World(shell, silent);
     for (let n = 0; n < 40; n++) {
-      const ball = newBall(n, rng.range(100, 500), rng.range(440, 800), 13);
-      ball.vx = rng.range(-1700, 1700);
-      ball.vy = rng.range(-1700, 1700);
+      const ball = newBall(n, rng.range(100, 500), rng.range(440, 800), BALL_RADIUS);
+      ball.vx = rng.range(-TOP_SPEED, TOP_SPEED);
+      ball.vy = rng.range(-TOP_SPEED, TOP_SPEED);
       world.balls = [ball];
       for (let i = 0; i < 300; i++) {
         for (const f of world.flippers) f.pressed = i % 23 < 9;
@@ -65,6 +68,43 @@ for (const shell of Object.values(SHELLS)) {
     }
   });
 }
+
+test('two slings never play with a ball for ever', () => {
+  for (const shell of Object.values(SHELLS)) {
+    for (let n = 0; n < 12; n++) {
+      const world = new World(shell, silent);
+      const ball = newBall(1, 240 + n * 10, 860, BALL_RADIUS);
+      ball.vx = n % 2 ? 900 : -900;
+      world.balls = [ball];
+      let seconds = 0;
+      while (ball.y < 1000 && seconds < 20) {
+        world.advance(1 / 60);
+        seconds += 1 / 60;
+      }
+      assert.ok(seconds < 8, `${shell.id}: ${seconds.toFixed(1)} s between the slings`);
+    }
+  }
+});
+
+test('no ball lies still, and none bounces for minutes without a flipper', () => {
+  // The bot leaves its hands on the bats; whatever keeps a ball from them for long is a trap.
+  for (const seed of [1, 2, 3, 4, 5, 6]) {
+    let quiet = 0;
+    let longest = 0;
+    let listening: unknown = null;
+    play(seed, 0.7, undefined, 400, (run) => {
+      if (listening !== run) {
+        listening = run;
+        run.bus.on((e) => {
+          if (e.type === 'shot' || e.type === 'drain' || e.type === 'chamber' || e.type === 'kickout') quiet = 0;
+        });
+      }
+      quiet = run.chamber.waiting ? 0 : quiet + 1 / 60;
+      longest = Math.max(longest, quiet);
+    });
+    assert.ok(longest < 40, `seed ${seed}: ${longest.toFixed(0)} s without a shot`);
+  }
+});
 
 test('every place for props is free of walls, on every table and either way round', () => {
   for (const shell of Object.values(SHELLS)) {
@@ -98,6 +138,86 @@ test('a guardian that is hit hard enough drops its blow', () => {
   run.tick();
   assert.ok(events.some((e) => e.type === 'staggered'));
   assert.ok(!events.some((e) => e.type === 'blow' && e.foe === foe));
+});
+
+/** Brings a guardian's blow to the bats, and lets `hands` act on the way. */
+function blow(hands: (run: Run, left: number) => void): { lost: number; events: GameEvent[] } {
+  const run = new Run(newProfile(), 3);
+  run.jump(4);
+  const events: GameEvent[] = [];
+  run.bus.on((e) => events.push(e));
+  const c = run.chamber;
+  const foe = spawn(c, 'gnarl', 298, 226);
+  c.waves.begun = true;
+  c.waves.groups = [];
+  foe.blowIn = 0;
+  const before = run.hearts;
+  for (let i = 0; i < 900 && !events.some((e) => e.type === 'parry' || e.type === 'wound'); i++) {
+    const [blast] = c.blasts;
+    if (blast) hands(run, until(blast));
+    run.tick();
+  }
+  return { lost: before - run.hearts, events };
+}
+
+test('a blow wounds idle hands, costs half when held off, and flies back when answered in time', () => {
+  assert.equal(blow(() => {}).lost, 2);
+  assert.equal(blow((run) => run.chamber.press(-1, true)).lost, 1);
+  const answered = blow((run, left) => {
+    if (left < EARLY / 2) run.chamber.press(1, true);
+  });
+  assert.equal(answered.lost, 0);
+  assert.ok(answered.events.some((e) => e.type === 'parry'));
+});
+
+test('a stroke of the flipper hurts whoever has come furthest down, wherever the ball goes', () => {
+  const run = new Run(newProfile(), 5);
+  const c = run.chamber;
+  c.waves.begun = true;
+  c.waves.groups = [];
+  const near = spawn(c, 'burrkin', 60, 700);
+  spawn(c, 'burrkin', 300, 200);
+  for (let i = 0; i < 80; i++) run.tick();
+  const ball = c.addBall(248, 1000, 0, 0);
+  flipped(c, ball, 1200, 0.6);
+  assert.equal(c.missiles.length, 2);
+  assert.equal(c.missiles[0]?.target, near.id);
+  // The same stroke counts once.
+  flipped(c, ball, 1200, 0.6);
+  assert.equal(c.missiles.length, 2);
+});
+
+test('shots that meet nothing teach the ball where to go', () => {
+  const bend = (dry: number): number => {
+    const run = new Run(newProfile(), 5);
+    const c = run.chamber;
+    c.waves.begun = true;
+    c.waves.groups = [];
+    spawn(c, 'gnarl', 300, 226);
+    for (let i = 0; i < 100; i++) run.tick();
+    c.props.length = 0;
+    for (const body of c.world.bodies) if (!('maxHp' in body)) c.world.bodies.delete(body);
+    c.dry = dry;
+    const ball = c.addBall(298, 900, 260, -1300);
+    Object.assign(c.mind(ball), { flown: 0, met: false });
+    for (let i = 0; i < 14; i++) run.tick();
+    return ball.x;
+  };
+  assert.ok(bend(4) < bend(0) - 15, `${bend(4)} and ${bend(0)}`);
+});
+
+test('there is more than one way to mend', () => {
+  const run = new Run(newProfile(), 9);
+  run.hearts = 4;
+  run.spark(sparksFor(1));
+  assert.equal(run.level, 2);
+  assert.equal(run.hearts, 5);
+  run.present('any');
+  run.decline('rest');
+  assert.equal(run.hearts, 8);
+  run.hearts = 4;
+  for (let i = 0; i < 20; i++) run.chamber.ring(1);
+  assert.ok(run.chamber.drops.some((d) => d.kind === 'heart'));
 });
 
 test('one blessing fits in a slot, and offers never repeat themselves', () => {

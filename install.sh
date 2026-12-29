@@ -22,7 +22,7 @@ command -v curl >/dev/null || fail "curl is needed."
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT INT TERM
 
-say "Downloading Clatterdeep (about 90 MB) ..."
+say "Downloading Clatterdeep (about 100 MB) ..."
 curl -fL --progress-bar -o "$work/$FILE" "$BASE/$FILE" || fail "the download failed."
 curl -fsSL -o "$work/SHA256SUMS" "$BASE/SHA256SUMS" || fail "the checksums could not be fetched."
 (cd "$work" && grep " $FILE\$" SHA256SUMS | sha256sum -c - >/dev/null) || fail "the download is damaged. Please try again."

@@ -1,8 +1,8 @@
 import type { FlipperSpec } from '../game/tables/shape.ts';
 
-const RAISE = 2400;
-const DROP = 700;
-const TOP_SPEED = 21;
+const RAISE = 3000;
+const DROP = 900;
+const TOP_SPEED = 23;
 const BASE_RADIUS = 11;
 const TIP_RADIUS = 7;
 

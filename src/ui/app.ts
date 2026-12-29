@@ -41,6 +41,8 @@ export class App implements Host {
   /** Pictures shown so far, to see how smoothly it runs. */
   shown = 0;
   private beat = false;
+  /** Pictures since an offer opened: nothing moves on the table behind it. */
+  private still = 0;
   private hudIn = 0;
   /** Set when the picture must be drawn again although nothing moves. */
   private stale = true;
@@ -51,6 +53,7 @@ export class App implements Host {
   /** Time runs slower for a moment after a pause, and when the last foe falls. */
   private pace = 1;
   private freeze = 0;
+  private stoppedAt = 0;
   private endIn = 0;
 
   constructor(root: HTMLElement) {
@@ -59,6 +62,7 @@ export class App implements Host {
     this.offer = new OfferView(
       () => (this.mode === 'play' ? this.run : null),
       () => this.click(),
+      (name, step) => this.sound.cue(name, step),
     );
     this.tips = new Tips(this.profile, this.settings, () => this.save());
     this.stage.append(this.canvas, this.hud.over, this.tips.root, this.toasts, this.banner, this.wound);
@@ -67,6 +71,10 @@ export class App implements Host {
     this.input = new Input(this.settings, (action, down) => this.act(action, down), this.stage);
     window.addEventListener('keydown', (e) => {
       if (this.offer.open && /^Digit[1-9]$/.test(e.code)) this.offer.digit(Number(e.code.slice(5)));
+      // Enter presses whatever a menu puts first, unless something else is chosen: that hears it by itself.
+      if (e.key !== 'Enter' || e.repeat || document.activeElement?.closest('button, input, select')) return;
+      if (this.offer.open) this.offer.act('use');
+      else if (this.mode !== 'play') this.screens.querySelector<HTMLElement>('.main')?.click();
     });
     for (const type of ['pointerdown', 'keydown'] as const) window.addEventListener(type, () => this.sound.unlock(), { capture: true });
     if (isNative)
@@ -82,7 +90,10 @@ export class App implements Host {
     window.addEventListener('resize', () => void this.fit());
     window.addEventListener('blur', () => this.pause());
     document.addEventListener('visibilitychange', () => document.hidden && this.pause());
-    this.scene.onPlace = (backdrop) => this.root.style.setProperty('--around', `url(${backdrop})`);
+    this.scene.onPlace = (backdrop) => {
+      this.root.style.setProperty('--around', `url(${backdrop})`);
+      this.stale = true;
+    };
     this.run = this.attract();
   }
 
@@ -315,6 +326,20 @@ export class App implements Host {
       case 'roar':
         this.freeze = 0.09;
         break;
+      case 'parry':
+        this.freeze = e.wide ? 0.12 : 0.04;
+        break;
+      case 'surge':
+        // The world holds its breath while the light breaks out.
+        this.freeze = 0.07;
+        this.pace = 0.35;
+        break;
+      case 'hit':
+        if (e.direct) this.stop(e.crit ? 0.05 : e.foe.kind.guardian ? 0.035 : 0);
+        break;
+      case 'fall':
+        this.stop(e.foe.kind.guardian ? 0.16 : 0.03);
+        break;
       case 'over':
         this.pace = 0.25;
         this.endIn = e.won ? 3.4 : 1.7;
@@ -322,6 +347,14 @@ export class App implements Host {
       default:
         break;
     }
+  }
+
+  /** A blow is felt when time stands still for it, but never so often that the hands lose the beat. */
+  private stop(seconds: number): void {
+    const now = performance.now();
+    if (!this.settings.shaking || seconds <= 0 || now - this.stoppedAt < 260) return;
+    this.stoppedAt = now;
+    this.freeze = Math.max(this.freeze, seconds);
   }
 
   private pulse(element: HTMLElement): void {
@@ -400,7 +433,8 @@ export class App implements Host {
     }
     // Behind the menus, every second picture will do; under a pause, none.
     this.beat = !this.beat;
-    if (this.mode === 'play' || (this.mode === 'title' && this.beat) || this.stale) {
+    this.still = this.offer.open ? this.still + 1 : 0;
+    if ((this.mode === 'play' && this.still % 6 === 0) || (this.mode === 'title' && this.beat) || this.stale) {
       this.stale = false;
       scene.draw(this.rest / TICK);
       this.shown++;

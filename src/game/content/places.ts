@@ -50,7 +50,10 @@ export const LAYOUTS: readonly Layout[] = [
       ...at('chest', [430, 706]),
     ],
   },
-  { name: 'braziers', props: [...at('torch', [176, 520], [420, 520], [176, 726], [420, 726]), ...at('bumper', [298, 440], [298, 640])] },
+  {
+    name: 'braziers',
+    props: [...at('torch', [176, 520], [420, 520], [176, 726], [420, 726]), ...at('bumper', [240, 436], [356, 436], [298, 640])],
+  },
   {
     name: 'terrace',
     props: [
@@ -59,11 +62,18 @@ export const LAYOUTS: readonly Layout[] = [
       ...at('crack', [130, 600]),
     ],
   },
-  { name: 'hoard', props: [...at('chest', [150, 700], [446, 700]), ...at('bumper', [240, 440], [356, 440]), ...at('crack', [298, 590])] },
+  {
+    name: 'hoard',
+    props: [...at('chest', [150, 700], [446, 700]), ...at('bumper', [240, 440], [356, 440], [298, 530]), ...at('crack', [298, 650])],
+  },
   { name: 'crossing', props: [...at('bumper', [170, 560], [424, 540], [298, 670]), ...at('torch', [238, 410], [358, 410], [298, 480])] },
   {
     name: 'garden',
-    props: [...at('bumper', [298, 400], [298, 560]), ...at('rune', [214, 640], [298, 690], [382, 640]), ...at('chest', [140, 560])],
+    props: [
+      ...at('bumper', [240, 410], [356, 410], [298, 540]),
+      ...at('rune', [214, 640], [298, 690], [382, 640]),
+      ...at('chest', [140, 560]),
+    ],
   },
 ];
 

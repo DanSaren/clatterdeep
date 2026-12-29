@@ -1,9 +1,9 @@
 import type { Ball } from '../physics/ball.ts';
-import type { BeastId } from './content/boons.ts';
+import type { BeastId, BoonId } from './content/boons.ts';
 import type { RelicId } from './content/relics.ts';
 import type { Drop, Foe, Gate, PropState } from './entities.ts';
 
-export type Element = 'iron' | 'storm' | 'fire' | 'frost' | 'moss' | 'arrow' | 'rune';
+export type Element = 'iron' | 'storm' | 'fire' | 'frost' | 'moss' | 'arrow' | 'rune' | 'lamp';
 
 /** What happened. Pictures, sounds and words each make of it what they like. */
 export type GameEvent =
@@ -28,7 +28,11 @@ export type GameEvent =
   | { type: 'sling'; x: number; y: number; side: number }
   | { type: 'wall'; x: number; y: number; speed: number }
   | { type: 'flip'; side: number; up: boolean }
-  | { type: 'shot'; ball: Ball; speed: number }
+  | { type: 'shot'; ball: Ball; speed: number; clean: boolean }
+  | { type: 'parry'; x: number; wide: boolean }
+  | { type: 'brace'; x: number }
+  | { type: 'peal'; tier: number; count: number; x: number; y: number }
+  | { type: 'surge'; x: number; y: number; r: number }
   | { type: 'launch'; power: number }
   | { type: 'rail'; ball: Ball }
   | { type: 'spinner'; index: number; speed: number }
@@ -44,6 +48,7 @@ export type GameEvent =
   | { type: 'gather'; drop: Drop }
   | { type: 'level'; level: number }
   | { type: 'relic'; relic: RelicId; x: number; y: number }
+  | { type: 'blessed'; boon: BoonId; beast: BeastId }
   | { type: 'secret' }
   | { type: 'ability'; hero: string }
   | { type: 'ready' }

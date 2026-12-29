@@ -1,11 +1,11 @@
 import { type Shell, TABLE, type Wall } from '../game/tables/shape.ts';
-import { type Ball, roll } from './ball.ts';
+import { type Ball, roll, turn } from './ball.ts';
 import { Flipper } from './flipper.ts';
 import { nearest } from './geometry.ts';
 
 export const STEP = 1 / 480;
 export const GRAVITY = 820;
-export const TOP_SPEED = 1700;
+export const TOP_SPEED = 2300;
 const CELL = 40;
 const COLUMNS = Math.ceil(TABLE.width / CELL) + 1;
 const ROWS = Math.ceil(TABLE.height / CELL) + 1;
@@ -21,12 +21,23 @@ export interface Body {
   kick: number;
 }
 
+/** How a surface answers a ball. */
+interface Feel {
+  /** Share of the speed given back by a soft touch. */
+  readonly give: number;
+  /** How much of that is lost at 1000 units a second: rubber tires, steel does not. */
+  readonly tires: number;
+  /** Friction: turns sliding into spin, and spin into a new direction. */
+  readonly grip: number;
+}
+
 /** What the rules want to know about. */
 export interface Contacts {
   /** Says whether the ball bounces off (true) or ploughs through (false). */
   body(ball: Ball, body: Body, speed: number): boolean;
   wall(ball: Ball, wall: Wall | null, speed: number, kicked: boolean): void;
-  flipper(ball: Ball, flipper: Flipper, speed: number): void;
+  /** `at` is the place along the bat, from the pivot (0) to the tip (1). */
+  flipper(ball: Ball, flipper: Flipper, speed: number, at: number): void;
 }
 
 interface Segment {
@@ -39,8 +50,22 @@ interface Segment {
   readonly kicks: boolean;
 }
 
-const RESTITUTION: Record<Wall['kind'] | 'rock', number> = { rock: 0.42, guide: 0.35, rubber: 0.62, stone: 0.5, post: 0.3, lane: 0.35 };
-const SLING_KICK = 430;
+const FEEL: Record<Wall['kind'] | 'rock', Feel> = {
+  rock: { give: 0.56, tires: 0.18, grip: 0.12 },
+  guide: { give: 0.4, tires: 0.12, grip: 0.04 },
+  rubber: { give: 0.86, tires: 0.3, grip: 0.3 },
+  stone: { give: 0.64, tires: 0.2, grip: 0.12 },
+  post: { give: 0.4, tires: 0.1, grip: 0.05 },
+  lane: { give: 0.36, tires: 0.1, grip: 0.02 },
+};
+const BAT: Feel = { give: 0.52, tires: 0.17, grip: 0.38 };
+const ROUND: Feel = { give: 1, tires: 0.12, grip: 0.16 };
+const SLING_KICK = 560;
+/** Below this a touch is dead, so that a ball can lie still; up to the second it wakes little by little. */
+const DEAD = 40;
+const AWAKE = 130;
+/** A ball no wider than this fits the launch lane. */
+const LANE_FIT = 15;
 
 /** Balls, flippers and walls. Knows nothing of hearts or gold. */
 export class World {
@@ -49,6 +74,8 @@ export class World {
   balls: Ball[] = [];
   gravity = GRAVITY;
   flipperPower = 1;
+  /** Bumpers, slings and creatures kick harder while a combo runs. */
+  spirit = 1;
   /** Pulls every free ball, for updraughts and open gates. */
   pull: ((ball: Ball) => readonly [number, number]) | null = null;
   private readonly contacts: Contacts;
@@ -124,6 +151,7 @@ export class World {
     ball.z = 0;
     ball.vx = at.dx * ride.v * 0.5;
     ball.vy = at.dy * ride.v * 0.5;
+    ball.twist = 0;
   }
 
   private move(ball: Ball): void {
@@ -143,6 +171,10 @@ export class World {
     ball.x += dx;
     ball.y += dy;
     roll(ball, dx, dy);
+    if (ball.twist) {
+      turn(ball, ball.twist * STEP);
+      ball.twist *= 1 - 1.1 * STEP;
+    }
     this.hitWalls(ball);
     for (const flipper of this.flippers) this.hitFlipper(ball, flipper);
     for (const body of this.bodies) this.hitBody(ball, body);
@@ -154,7 +186,8 @@ export class World {
       const t = nearest(ball.x, ball.y, s.ax, s.ay, s.bx, s.by);
       let nx = ball.x - s.ax - (s.bx - s.ax) * t;
       let ny = ball.y - s.ay - (s.by - s.ay) * t;
-      const reach = ball.r + s.thick;
+      const r = ball.x > 578 ? Math.min(LANE_FIT, ball.r) : ball.r;
+      const reach = r + s.thick;
       const gap = nx * nx + ny * ny;
       if (gap >= reach * reach || gap === 0) continue;
       const free = s.wall?.oneWay;
@@ -167,11 +200,14 @@ export class World {
       const into = -(ball.vx * nx + ball.vy * ny);
       if (into <= 0) continue;
       const kicked = s.kicks && t > 0.05 && t < 0.95 && into > 45;
-      // Slow touches do not bounce, otherwise a resting ball would tremble.
-      const give = into < 40 ? 0 : RESTITUTION[s.wall?.kind ?? 'rock'];
-      const push = kicked ? Math.max(0, SLING_KICK - into * give) + into * (1 + give) : into * (1 + give);
-      ball.vx += nx * push;
-      ball.vy += ny * push;
+      const feel = FEEL[s.wall?.kind ?? 'rock'];
+      bounce(ball, nx, ny, 0, 0, feel);
+      if (kicked) {
+        // Two slings face each other: each answer is weaker, or a ball would dance between them for ever.
+        const more = Math.max(0, SLING_KICK * this.spirit * 0.62 ** ball.slung++ - into * feel.give);
+        ball.vx += nx * more;
+        ball.vy += ny * more;
+      }
       if (into > 40) this.contacts.wall(ball, s.wall, into, kicked);
     }
   }
@@ -199,20 +235,9 @@ export class World {
     const cy = py + ny * flipper.radiusAt(t) - y;
     const sx = -flipper.omega * cy;
     const sy = flipper.omega * cx;
-    const rx = ball.vx - sx;
-    const ry = ball.vy - sy;
-    const into = -(rx * nx + ry * ny);
-    if (into <= 0) return;
-    // Rubber: dead when slow, so a ball can be trapped; livelier when struck.
-    const give = into < 60 ? 0 : Math.max(0.18, 0.5 - into * 0.00016);
-    ball.vx += nx * into * (1 + give);
-    ball.vy += ny * into * (1 + give);
-    // A little grip along the surface.
-    const along = rx * -ny + ry * nx;
-    const grip = Math.min(Math.abs(along), into * 0.06) * Math.sign(along);
-    ball.vx -= -ny * grip;
-    ball.vy -= nx * grip;
-    if (Math.abs(flipper.omega) > 2 || into > 120) this.contacts.flipper(ball, flipper, into);
+    ball.slung = 0;
+    const into = bounce(ball, nx, ny, sx, sy, BAT);
+    if (into > 0 && (Math.abs(flipper.omega) > 2 || into > 120)) this.contacts.flipper(ball, flipper, into, t);
   }
 
   private hitBody(ball: Ball, body: Body): void {
@@ -230,9 +255,13 @@ export class World {
     ball.x = body.x + nx * reach;
     ball.y = body.y + ny * reach;
     if (into <= 0) return;
-    const push = into * (1 + body.bounce) + body.kick;
-    ball.vx += nx * push;
-    ball.vy += ny * push;
+    ball.slung = 0;
+    bounce(ball, nx, ny, 0, 0, ROUND, body.bounce);
+    // The kick is never quite straight, so a ball cannot be caught between two of them.
+    const askew = Math.sin(ball.x * 12.9 + ball.y * 78.2) * 0.12;
+    const kick = body.kick * this.spirit;
+    ball.vx += (nx - ny * askew) * kick;
+    ball.vy += (ny + nx * askew) * kick;
   }
 
   /** Keeps something that walks out of the walls. Returns true if it was pushed. */
@@ -252,6 +281,27 @@ export class World {
     }
     return pushed;
   }
+}
+
+/**
+ * Throws a ball off a surface that may itself be moving, with friction and spin: a solid ball
+ * takes two sevenths of the sliding, as far as the grip allows. Returns the speed of the impact.
+ */
+function bounce(ball: Ball, nx: number, ny: number, sx: number, sy: number, feel: Feel, share = 1): number {
+  const rx = ball.vx - sx;
+  const ry = ball.vy - sy;
+  const into = -(rx * nx + ry * ny);
+  if (into <= 0) return 0;
+  const wake = into < DEAD ? 0 : Math.min(1, (into - DEAD) / (AWAKE - DEAD));
+  const give = (wake * feel.give * share) / (1 + (feel.tires * into) / 1000);
+  const push = into * (1 + give);
+  const slide = ry * nx - rx * ny - ball.twist * ball.r;
+  const most = feel.grip * push;
+  const drag = Math.max(-most, Math.min(most, (-slide * 2) / 7));
+  ball.vx += nx * push - ny * drag;
+  ball.vy += ny * push + nx * drag;
+  ball.twist -= (2.5 * drag) / ball.r;
+  return into;
 }
 
 function collideBalls(a: Ball, b: Ball): void {

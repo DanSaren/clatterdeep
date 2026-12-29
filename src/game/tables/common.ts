@@ -30,10 +30,11 @@ export function bounds(leftBulge: readonly Point[], corner = 130): Point[] {
 
 /** Slingshots, inlanes, outlanes and the launch lane are the same everywhere: hands learn them once. */
 export function lowerThird(): Wall[] {
+  // Its end lies flush with the hinge of the bat: over a step of a few units a slow ball would stop.
   const divider: Point[] = [
-    [66, 842],
-    [66, 955],
-    [180, 1014],
+    [66, 852],
+    [66, 949],
+    [183, 1009],
   ];
   const sling: Point[] = [
     [116, 852],
@@ -68,8 +69,8 @@ export function lowerThird(): Wall[] {
 }
 
 export const flippers = (): FlipperSpec[] => [
-  { side: -1, x: 196, y: 1022, length: 78, rest: 27, up: -30 },
-  { side: 1, x: 400, y: 1022, length: 78, rest: 27, up: -30 },
+  { side: -1, x: 196, y: 1022, length: 82, rest: 27, up: -30 },
+  { side: 1, x: 400, y: 1022, length: 82, rest: 27, up: -30 },
 ];
 
 /** A stone hood, open towards the player. */

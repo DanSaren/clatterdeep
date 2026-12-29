@@ -3,11 +3,11 @@ import { type Chamber, TICK } from '../chamber.ts';
 import type { PropState } from '../entities.ts';
 import { pickRelic } from '../offers.ts';
 import type { Prop, PropKind } from '../tables/shape.ts';
-import { bumped, heart } from './blessings.ts';
-import { throwOut } from './drops.ts';
+import { bumped } from './blessings.ts';
+import { heart, throwOut } from './drops.ts';
 
 const BODY: Record<PropKind, readonly [radius: number, bounce: number, kick: number]> = {
-  bumper: [22, 0.5, 430],
+  bumper: [22, 0.45, 560],
   rune: [12, 0.45, 40],
   torch: [10, 0.5, 60],
   chest: [17, 0.4, 40],
@@ -67,6 +67,7 @@ function wake(c: Chamber, prop: PropState): void {
   c.shard(prop.x, prop.y, 5, 1);
   c.climb.score(1000 * c.times);
   c.climb.glow(30);
+  if (c.climb.hurt > 0) c.drops.push(heart(prop.x, prop.y));
   throwOut(c, 'gold', prop.x, prop.y, 12 + c.climb.stage * 2);
   for (const p of bank) p.resets = 9;
 }

@@ -367,7 +367,7 @@ export class App implements Host {
     }
     const { run } = this;
     const c = run.chamber;
-    if (run.tale) return;
+    if (run.tale || (down && !this.scene.ready)) return;
     if (action === 'left') c.press(-1, down);
     else if (action === 'right') c.press(1, down);
     else if (action === 'use') {
@@ -527,7 +527,8 @@ export class App implements Host {
     const { run, scene } = this;
     if (!this.settings.shaking) scene.shake = 0;
     scene.fx.quiet = !this.settings.numbers;
-    const running = this.mode === 'play' || (this.mode === 'title' && this.bot !== null);
+    // Nothing happens in the dark: the climb waits until its table can be seen.
+    const running = scene.ready && (this.mode === 'play' || (this.mode === 'title' && this.bot !== null));
     if (running) {
       this.freeze = Math.max(0, this.freeze - dt);
       this.pace = Math.min(1, this.pace + dt * 1.1);

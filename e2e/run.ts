@@ -134,6 +134,31 @@ const parts: Record<string, (page: Page) => Promise<void>> = {
     assert.equal(await state(page, (app) => app.run.chamber.layoutName), before);
   },
 
+  /** The pictures of the table are slow to come: the title is there all the same, and the climb waits for them. */
+  async slow(page) {
+    await page.setRequestInterception(true);
+    let open = false;
+    const held: (() => void)[] = [];
+    page.on('request', (r) => {
+      const go = () => void r.continue().catch(() => {});
+      if (open || !/table-/.test(r.url())) go();
+      else held.push(go);
+    });
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await page.waitForSelector('.screen.title');
+    await press(page, 'Climb');
+    await until('word that the table is coming', () => page.evaluate(() => document.querySelector('.waiting.shown') !== null));
+    await page.keyboard.down('Space');
+    await sleep(500);
+    await page.keyboard.up('Space');
+    assert.equal(await state(page, (app) => app.run.seconds), 0);
+    assert.ok(await state(page, (app) => app.run.chamber.waiting !== null));
+    open = true;
+    for (const go of held) go();
+    await until('the table', () => state(page, (app) => app.run.seconds > 0));
+    assert.equal(await page.evaluate(() => document.querySelector('.waiting.shown')), null);
+  },
+
   /** A guardian chants, and real keys answer: left, right, left, right. */
   async chant(page) {
     await press(page, 'Climb');

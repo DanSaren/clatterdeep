@@ -23,6 +23,7 @@ _shoot_, and every creature on the way down is a bumper with opinions.
 
 |              |                                                                                                                                                      |
 | ------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Browser**  | [Play it here](https://dansaren.github.io/clatterdeep/). Nothing to install. Progress stays in that browser.                                         |
 | **Windows**  | Run `Clatterdeep-windows-setup.exe` from the [releases](https://github.com/DanSaren/clatterdeep/releases/latest). No administrator needed.           |
 | **Linux**    | `curl -fsSL https://raw.githubusercontent.com/DanSaren/clatterdeep/main/install.sh \| sh`, or take the AppImage, `.deb` or `.rpm` from the releases. |
 | **Docker**   | `docker compose up -d`, then open <http://localhost:8080>.                                                                                           |

@@ -258,7 +258,12 @@ export class App implements Host {
       else this.pause();
       return;
     }
-    if (this.mode !== 'play') return;
+    if (this.mode !== 'play') {
+      // The launch button presses the main button of a menu, so a gamepad is all one needs.
+      const chosen = document.activeElement?.closest('button, input, select');
+      if (action === 'use' && down && !chosen) this.screens.querySelector<HTMLElement>('.main')?.click();
+      return;
+    }
     if (this.offer.open) {
       if (down) this.offer.act(action);
       return;

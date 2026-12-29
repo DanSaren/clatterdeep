@@ -62,7 +62,7 @@ disagree. Its tune is written out in `src/audio/score.ts`.
 ## Pictures
 
 ```sh
-npm run art                  # everything: several minutes on every core
+npm run art                  # everything: about five minutes on every core
 npm run art -- moss icons    # some groups only; their names are at the top of tools/art.ts
 cd tools/art && cargo run --release -- sheet look.png foes 2     # a quick look at a group
 cd tools/art && cargo run --release -- look forge look.png 0.6   # a quick look at a table

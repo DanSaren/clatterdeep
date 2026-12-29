@@ -251,6 +251,23 @@ pub fn render(model: &Model, view: View) -> Picture {
     };
     let (fw, fh) = (w * n, h * n);
     let step = 1. / (view.scale * n as f32);
+    // Sprites are mostly empty: look coarsely first, then work only on tiles that have something in or beside them.
+    let tile = 4. * n as f32 * view.scale;
+    let (tw, th) = ((fw as f32 / tile).ceil() as usize + 1, (fh as f32 / tile).ceil() as usize + 1);
+    let full: Vec<bool> = (0..tw * th)
+        .map(|i| {
+            let at = |k: usize, o: f32| (k as f32 + o) * tile * step;
+            !view.ground
+                || [0.25, 0.75].iter().any(|oy| {
+                    [0.25, 0.75].iter().any(|ox| tracer.sample(x0 + at(i % tw, *ox), y0 + at(i / tw, *oy)).alpha > 0.004)
+                })
+        })
+        .collect();
+    let busy = |x: usize, y: usize| {
+        let (tx, ty) = ((x as f32 / tile) as usize, (y as f32 / tile) as usize);
+        (ty.saturating_sub(1)..=(ty + 1).min(th - 1)).any(|j| (tx.saturating_sub(1)..=(tx + 1).min(tw - 1)).any(|i| full[j * tw + i]))
+    };
+    let nothing = || Hit { colour: V3::default(), alpha: 0., near: -1e9, who: usize::MAX };
     let rows = AtomicUsize::new(0);
     let done: Mutex<Vec<(usize, Vec<Hit>)>> = Mutex::new(Vec::with_capacity(fh));
     std::thread::scope(|s| {
@@ -261,7 +278,9 @@ pub fn render(model: &Model, view: View) -> Picture {
                     break;
                 }
                 let sy = y0 + (row as f32 + 0.5) * step;
-                let line = (0..fw).map(|i| tracer.sample(x0 + (i as f32 + 0.5) * step, sy)).collect();
+                let line = (0..fw)
+                    .map(|i| if busy(i, row) { tracer.sample(x0 + (i as f32 + 0.5) * step, sy) } else { nothing() })
+                    .collect();
                 done.lock().unwrap().push((row, line));
             });
         }

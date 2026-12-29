@@ -41,6 +41,26 @@ function backdrop(table: HTMLCanvasElement): string {
   return large.toDataURL('image/jpeg', 0.8);
 }
 
+/** What a door gives, in as few words as fit under it. */
+function promise(reward: Reward): string {
+  switch (reward.kind) {
+    case 'beast':
+      return 'a blessing';
+    case 'relic':
+      return 'one of three';
+    case 'gold':
+      return `${reward.amount} pieces`;
+    case 'heart':
+      return `${reward.halves / 2} hearts`;
+    case 'market':
+      return 'spend gold';
+    case 'dread':
+      return 'relic, then champions';
+    default:
+      return 'a rare relic';
+  }
+}
+
 interface Actor {
   readonly y: number;
   readonly paint: () => void;
@@ -540,7 +560,8 @@ export class Scene {
       const big = icon === 'purse' || icon.startsWith('life') ? 1.1 : 0.56;
       this.icons.draw(this.ctx, beast ? `${beast}-gift` : icon, px(g.x), y, big);
       const names = { ram: 'Thrum', vixen: 'Cinnabar', owl: 'Hushwing', toad: 'Mossback' };
-      this.label(beast ? names[beast] : label, px(g.x), py(g.y) + 13, '#fff0cc', 15);
+      this.label(beast ? names[beast] : label, px(g.x), py(g.y) + 13, '#fff0cc', 16);
+      this.label(promise(g.reward), px(g.x), py(g.y) + 27, '#d8c8a4', 12);
     }
     void art;
   }

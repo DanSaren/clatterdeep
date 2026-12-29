@@ -5,6 +5,7 @@ import type { GameEvent } from '../game/events.ts';
 import { newProfile, type Profile, TOLLS } from '../game/profile.ts';
 import { Run } from '../game/run.ts';
 import { Input } from '../platform/input.ts';
+import { isNative, toggleFullscreen } from '../platform/native.ts';
 import { type Action, loadProfile, loadSettings, type Settings, saveProfile, saveSettings } from '../platform/store.ts';
 import { Scene } from '../render/scene.ts';
 import { h } from './dom.ts';
@@ -62,6 +63,16 @@ export class App implements Host {
       if (this.offer.open && /^Digit[1-9]$/.test(e.code)) this.offer.digit(Number(e.code.slice(5)));
     });
     for (const type of ['pointerdown', 'keydown'] as const) window.addEventListener(type, () => this.sound.unlock(), { capture: true });
+    if (isNative)
+      window.addEventListener('keydown', (e) => {
+        if (e.code === 'F11') toggleFullscreen();
+      });
+    // Closing the window in the middle of a climb ends it, but the embers are kept.
+    window.addEventListener('pagehide', () => {
+      if ((this.mode !== 'play' && this.mode !== 'pause') || this.run.stage === 0) return;
+      this.run.end(false);
+      this.finish();
+    });
     window.addEventListener('resize', () => void this.fit());
     window.addEventListener('blur', () => this.pause());
     document.addEventListener('visibilitychange', () => document.hidden && this.pause());
@@ -159,6 +170,11 @@ export class App implements Host {
   demo(stage: number, seconds: number, then = ''): void {
     const { run } = this;
     const bot = new Bot(run.seed, 0.95);
+    // As strong as somebody who came here on foot.
+    for (let i = 0; i < stage; i++) {
+      run.present(i % 3 === 2 ? 'relics' : 'any');
+      run.pick(0);
+    }
     run.jump(stage);
     for (let i = 0; i < seconds * 60 && !run.tale; i++) {
       run.hearts = run.maxHearts;
@@ -168,6 +184,8 @@ export class App implements Host {
     if (then === 'quiet') while (run.chamber.phase === 'play') run.jump(run.stage, true);
     if (then === 'offer' || then === 'market' || then === 'relics') run.present(then);
     if (then === 'over') run.end(true);
+    this.offer.show();
+    this.banner.classList.remove('go');
     this.scene.fx.clear();
     this.toasts.replaceChildren();
     this.tips.clear();
@@ -237,7 +255,7 @@ export class App implements Host {
     if (action === 'pause') {
       if (!down) return;
       if (this.mode === 'pause') this.resume();
-      else if (!this.offer.open) this.pause();
+      else this.pause();
       return;
     }
     if (this.mode !== 'play') return;

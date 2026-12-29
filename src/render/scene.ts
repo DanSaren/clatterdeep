@@ -242,8 +242,11 @@ export class Scene {
   private actors(c: Chamber, run: Run, art: PlaceArt, alpha: number): void {
     const { ctx } = this;
     for (const [x, y] of GATES) if (!c.gates.some((g) => g.x === x)) art.local.draw(ctx, 'door', px(x), py(y - 7));
-    if (!run.owed && !c.shrineHolds) art.local.draw(ctx, 'door', px(c.shell.shrine[0]), py(c.shell.shrine[1] + 6), 0.82, 0.66);
-    const list: Actor[] = [];
+    const list: Actor[] = art.cutouts.map((cut) => ({ y: cut.foot, paint: () => ctx.drawImage(cut.image, cut.x, cut.y) }));
+    if (!run.owed && !c.shrineHolds) {
+      const [x, y] = c.shell.shrine;
+      list.push({ y: y + 6, paint: () => art.local.draw(ctx, 'door', px(x), py(y + 6), 0.82, 0.66) });
+    }
     for (const prop of c.props) list.push({ y: prop.y, paint: () => this.prop(c, art, prop) });
     for (const foe of c.foes) if (!foe.gone) list.push({ y: foe.y, paint: () => this.foe(art, foe) });
     c.shell.spinners.forEach((spinner, i) => {

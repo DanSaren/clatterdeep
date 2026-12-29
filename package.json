@@ -12,7 +12,7 @@
   "scripts": {
     "dev": "vite",
     "art": "node tools/art.ts",
-    "build": "tsc && vite build",
+    "build": "tsc && vite build && node tools/standalone.ts",
     "preview": "vite preview",
     "test": "node --test \"tests/*.test.ts\"",
     "e2e": "node e2e/run.ts",

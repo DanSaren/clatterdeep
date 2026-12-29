@@ -3,3 +3,4 @@ dist
 src-tauri
 .git
 docs
+tools/art/target

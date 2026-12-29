@@ -159,7 +159,7 @@ test('hearts: a wound, a moment of mercy, a quill, and the end', () => {
   for (let i = 0; i < 200; i++) run.tick();
   run.hearts = 1;
   run.wound(2);
-  assert.ok(run.tale && !run.tale.won);
+  assert.equal((run as Run).tale?.won, false);
 });
 
 test('the content hangs together', () => {

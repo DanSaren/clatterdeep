@@ -134,7 +134,7 @@ export function flipped(c: Chamber, ball: Ball, speed: number): void {
     });
   };
   if (icicles) for (const s of [-1, 0, 1]) loose('frost', climb.stats.might * icicles, s);
-  if (climb.heroId === 'fletcher') loose('arrow', climb.stats.might * 0.6, 0.3);
+  if (climb.heroId === 'fletcher') loose('arrow', climb.stats.might * 0.4, 0.3);
 }
 
 /** A bumper has been hit. */

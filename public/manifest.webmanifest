@@ -1,0 +1,22 @@
+{
+  "name": "Clatterdeep",
+  "short_name": "Clatterdeep",
+  "description": "A pinball roguelike. Climb out of the mountain, one table at a time, and ring the bell.",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#0b0a0f",
+  "theme_color": "#0b0a0f",
+  "icons": [
+    {
+      "src": "./icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png"
+    },
+    {
+      "src": "./icon-1024.png",
+      "sizes": "1024x1024",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}

@@ -1,4 +1,5 @@
-import type { ShellId } from '../game/tables/shells.ts';
+import { SHELLS, type ShellId } from '../game/tables/shells.ts';
+import { COS, px, py, SIN } from './view.ts';
 
 const urls = import.meta.glob<string>('../assets/*.webp', { eager: true, query: '?url', import: 'default' });
 const lists = import.meta.glob<Atlas>('../assets/*.json', { eager: true, import: 'default' });
@@ -140,8 +141,45 @@ export interface PlaceArt {
   readonly local: Sheet;
   readonly things: Sheet;
   readonly depth: Depth;
+  readonly cutouts: readonly Cutout[];
   /** The colours of the floor, a few points across, for reflections in the ball. */
   readonly floor: { readonly width: number; readonly height: number; readonly data: Uint8ClampedArray };
+}
+
+/** A piece of the table that stands high enough for somebody to walk behind. */
+export interface Cutout {
+  readonly image: HTMLCanvasElement;
+  readonly x: number;
+  readonly y: number;
+  /** Where on the table it stands, for the order of drawing. */
+  readonly foot: number;
+}
+
+/** Lifts the shrine and the mouth of the track out of the finished picture, by their height. */
+function cutouts(id: ShellId, table: HTMLCanvasElement, depth: Depth, scale: number): Cutout[] {
+  return SHELLS[id].walls
+    .filter((wall) => wall.role)
+    .map((wall) => {
+      const xs = wall.points.map((p) => p[0]);
+      const ys = wall.points.map((p) => p[1]);
+      const [left, right] = [Math.min(...xs) - 12, Math.max(...xs) + 12];
+      const [top, bottom] = [Math.min(...ys), Math.max(...ys)];
+      // The lantern on the roof reaches 75 units up.
+      const x = Math.round(px(left) * scale);
+      const y = Math.round(py(top, 75) * scale);
+      const [image, ctx] = surface((right - left) * scale, py(bottom + 12) * scale - y);
+      ctx.drawImage(table, -x, -y);
+      const pixels = ctx.getImageData(0, 0, image.width, image.height);
+      for (let j = 0; j < image.height; j++)
+        for (let i = 0; i < image.width; i++) {
+          const [u, v] = [Math.floor((x + i) / scale), Math.floor((y + j) / scale)];
+          const near = (depth.near[v * depth.width + u] ?? 0) / NEAR_STEPS;
+          const ground = ((v + 0.5 - py(0)) / COS) * SIN;
+          if ((near - ground) * COS < 5) pixels.data[(j * image.width + i) * 4 + 3] = 0;
+        }
+      ctx.putImageData(pixels, 0, 0);
+      return { image, x, y, foot: top + 24 };
+    });
 }
 
 const depths = new Map<ShellId, Depth>();
@@ -163,6 +201,7 @@ export async function loadPlace(id: ShellId, scale: number): Promise<PlaceArt> {
     local: new Sheet(id, local as HTMLImageElement, scale),
     things: new Sheet('things', things as HTMLImageElement, scale),
     depth,
+    cutouts: cutouts(id, base, depth, scale),
     floor: { width: small.width, height: small.height, data: ctx.getImageData(0, 0, small.width, small.height).data },
   };
 }

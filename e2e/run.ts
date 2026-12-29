@@ -71,9 +71,12 @@ const parts: Record<string, (page: Page) => Promise<void>> = {
     await sleep(600);
     await page.keyboard.press('KeyD');
     assert.equal(await page.evaluate(() => [...document.querySelectorAll('.card')].findIndex((c) => c.classList.contains('marked'))), 1);
-    for (let i = 0; i < 6 && (await state(page, (app) => app.run.offer !== null)); i++) {
-      await page.keyboard.press(i ? 'Escape' : 'Space');
+    await page.keyboard.press('Space');
+    // Whatever the door itself gives: step back past the first card to the last button, and leave.
+    for (let i = 0; i < 4 && (await state(page, (app) => app.run.offer !== null)); i++) {
       await sleep(600);
+      await page.keyboard.press('KeyA');
+      await page.keyboard.press('Space');
     }
     assert.equal(await state(page, (app) => app.run.stage), 1);
     assert.equal(await state(page, (app) => app.run.pack.boons.size), 1);

@@ -23,7 +23,13 @@ export const DEFAULT_KEYS: Settings['keys'] = {
   pause: ['Escape', 'KeyP'],
 };
 
-const newSettings = (): Settings => ({ effects: 0.8, music: 0.55, shaking: true, numbers: true, keys: structuredClone(DEFAULT_KEYS) });
+const newSettings = (): Settings => ({
+  effects: 0.8,
+  music: 0.55,
+  shaking: !matchMedia('(prefers-reduced-motion: reduce)').matches,
+  numbers: true,
+  keys: structuredClone(DEFAULT_KEYS),
+});
 
 function read(key: string): Record<string, unknown> | null {
   try {

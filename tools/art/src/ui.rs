@@ -184,3 +184,31 @@ pub fn ball_skin(hero: usize, d: V3) -> V3 {
         }
     }
 }
+
+/// The sign of the game: the Warden's ball, thrown up by two flippers.
+pub fn sign() -> Model {
+    let mut m = Model::new();
+    m.add(post(v(0., 0., -14.), 8., 49., 49., 3.), metal(0x1b1c24, 0x4d525e, 0xaab2be));
+    m.add(post(v(0., 0., -9.), 4., 43., 43., 1.), stone(0x14202a, 0x22383c, 0x3c5a50).size(22.));
+    m.add(ring(v(0., 0., -6.), 45.5, 3.6), brass());
+    for i in 0..8 {
+        let (s, c) = (i as f32 * 0.7854 + 0.3927).sin_cos();
+        m.add(ball(v(c * 45.5, s * 45.5, -3.), 2.6), iron());
+    }
+    for s in [-1f32, 1.] {
+        let (a, b) = (v(s * 33., 14., 0.), v(s * 5.5, 30., 0.));
+        m.add(limb(a - v(0., 0., 2.), b - v(0., 0., 2.), 8.4, 5.2), cloth(0x4a1216, 0xa42c28, 0xe87050));
+        m.add(limb(a + v(0., 0., 3.), b + v(0., 0., 2.), 6.8, 4.), wood(0x3a2012, 0x8a5830, 0xd8a468));
+        m.add(egg(a + v(0., 0., 9.), v(4.6, 4.6, 3.)), brass());
+    }
+    let c = v(0., -11., 14.);
+    m.add(ball(c, 21.), metal(0x2c3240, 0x6c7888, 0xd4e0ea));
+    let band = |shape: Shape| shape.rz(24.).rx(-28.).at(c);
+    m.add(band(ring(O, 20.2, 2.3)), brass());
+    m.add(band(ring(O, 20.2, 2.3).rx(90.)), brass());
+    m.add(band(ring(O, 20.2, 2.3).ry(90.)), brass());
+    for d in [v(0., 0., 21.), v(0., 21., 0.), v(21., 0., 0.), v(-21., 0., 0.)] {
+        m.add(band(egg(d, v(3.6, 3.6, 3.6))), iron());
+    }
+    m
+}

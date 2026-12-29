@@ -11,7 +11,7 @@ function offline(): Plugin {
     apply: 'build',
     generateBundle(_, bundle) {
       const built = Object.keys(bundle).filter((f) => f !== 'index.html');
-      const files = ['./', './icon.svg', './icon-192.png', './manifest.webmanifest', ...built.map((f) => `./${f}`)];
+      const files = ['./', './icon-192.png', './manifest.webmanifest', ...built.map((f) => `./${f}`)];
       const template = readFileSync(new URL('./src/platform/sw.js', import.meta.url), 'utf8');
       const hash = createHash('sha256').update(JSON.stringify(files)).update(version).digest('hex').slice(0, 10);
       this.emitFile({

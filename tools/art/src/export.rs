@@ -32,21 +32,21 @@ pub fn group(name: &str) -> Vec<Sprite> {
         let theme = table::theme(name);
         for kind in &foes::ALL[n * 4..n * 4 + 4] {
             for i in 0..STEPS {
-                out.push(stand(format!("{}-{i}", kind.name), &(kind.build)(i as f32 / STEPS as f32, 0.), 46.));
+                out.push(stand(format!("{}-{i}", kind.name), &(kind.build)(i as f32 / STEPS as f32, 0.), 66.));
             }
-            out.push(stand(format!("{}-strike", kind.name), &(kind.build)(0.25, 1.), 46.));
+            out.push(stand(format!("{}-strike", kind.name), &(kind.build)(0.25, 1.), 66.));
         }
         let guard = &foes::GUARDIANS[n];
         for i in 0..STEPS {
-            out.push(stand(format!("{}-{i}", guard.name), &(guard.build)(i as f32 / STEPS as f32, 0.), 104.));
+            out.push(stand(format!("{}-{i}", guard.name), &(guard.build)(i as f32 / STEPS as f32, 0.), 150.));
         }
         for (i, s) in [0.5, 1.].iter().enumerate() {
-            out.push(stand(format!("{}-strike-{i}", guard.name), &(guard.build)(0.25, *s), 104.));
+            out.push(stand(format!("{}-strike-{i}", guard.name), &(guard.build)(0.25, *s), 150.));
         }
-        out.push(lie("bumper", &props::bumper(name, 0.), 40.));
-        out.push(lie("bumper-hit", &props::bumper(name, 1.), 40.));
+        out.push(lie("bumper", &props::bumper(name, 0.), 52.));
+        out.push(lie("bumper-hit", &props::bumper(name, 1.), 52.));
         out.push(lie("door", &props::door(name), 46.));
-        out.push(lie("crack", &props::crack(name), 40.));
+        out.push(lie("crack", &props::crack(name), 52.));
         out.push(lie("shot", &props::shot(name), 20.));
         out.push(lie("arrow", &props::arrow(&theme, false), 22.));
         out.push(lie("arrow-lit", &props::arrow(&theme, true), 22.));
@@ -57,16 +57,16 @@ pub fn group(name: &str) -> Vec<Sprite> {
             for i in 0..3 {
                 for sign in 0..4 {
                     if i < 2 || sign == 0 {
-                        out.push(lie(format!("rune-{i}-{sign}"), &props::rune(i as u8, sign), 30.));
+                        out.push(lie(format!("rune-{i}-{sign}"), &props::rune(i as u8, sign), 44.));
                     }
                 }
             }
             for lit in [false, true] {
-                out.push(lie(if lit { "torch-lit" } else { "torch" }, &props::torch(lit), 30.));
+                out.push(lie(if lit { "torch-lit" } else { "torch" }, &props::torch(lit), 44.));
             }
             for (rich, word) in [(false, "chest"), (true, "coffer")] {
                 for i in 0..3 {
-                    out.push(lie(format!("{word}-{i}"), &props::chest(i as f32 / 2., rich), 40.));
+                    out.push(lie(format!("{word}-{i}"), &props::chest(i as f32 / 2., rich), 54.));
                 }
             }
             for i in 0..5 {
@@ -112,6 +112,11 @@ pub fn group(name: &str) -> Vec<Sprite> {
         _ => panic!("no such group: {name}"),
     }
     out
+}
+
+pub fn sign(out: &Path) {
+    let view = View { frame: [-51.2, -51.2, 51.2, 51.2], samples: 2, ..icon_view(10., 0., 18.) };
+    Bitmap::from(&render(&ui::sign(), view)).save(&out.join("sign.png"));
 }
 
 pub fn title(out: &Path) {

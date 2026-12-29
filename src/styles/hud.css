@@ -290,8 +290,8 @@
 .tip {
   position: absolute;
   left: 50%;
-  top: 60%;
-  width: 72%;
+  top: 1.2%;
+  width: 78%;
   transform: translate(-50%, 8px);
   padding: 10px 18px;
   text-align: center;
@@ -309,9 +309,11 @@
   transform: translate(-50%, 0);
 }
 .toasts {
-  position: absolute;
-  left: 14%;
-  bottom: 21%;
+  /* Beside the table: nothing may cover the ball. */
+  position: fixed;
+  left: calc(50% + var(--table) / 2 + 8px);
+  bottom: 18px;
+  width: 288px;
   display: grid;
   gap: 6px;
   pointer-events: none;
@@ -320,9 +322,7 @@
   display: flex;
   align-items: center;
   gap: 12px;
-  width: max-content;
-  max-width: 380px;
-  padding: 7px 16px 7px 10px;
+  padding: 7px 12px 7px 10px;
   background: #14101aea;
   border-left: 3px solid var(--common);
   animation:
@@ -481,6 +481,11 @@
 }
 .narrow .hearts .icon {
   zoom: 0.72;
+}
+.narrow .toasts {
+  left: 8px;
+  top: 112px;
+  bottom: auto;
 }
 .narrow .points {
   font-size: 28px;

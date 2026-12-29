@@ -44,6 +44,7 @@ export function ballsTick(c: Chamber): void {
       ball.y = 1092;
       ball.vy = -1180;
       ball.vx += (TABLE.centre - ball.x) * 0.8;
+      c.shard(ball.x, 1080, 4, 1.1);
       c.climb.bus.emit({ type: 'bounce', x: ball.x });
     } else if (ball.y > DRAIN) drain(c, ball);
   }

@@ -212,7 +212,7 @@ const list: readonly FoeKind[] = [
   {
     id: 'maw',
     name: 'Mother Maw',
-    hp: 900,
+    hp: 1300,
     speed: 0,
     radius: 54,
     sparks: 40,
@@ -233,7 +233,7 @@ const list: readonly FoeKind[] = [
   {
     id: 'belleater',
     name: 'The Bell-Eater',
-    hp: 1350,
+    hp: 2900,
     speed: 0,
     radius: 52,
     sparks: 0,

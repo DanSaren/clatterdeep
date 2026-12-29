@@ -20,11 +20,11 @@ export const HEROES: readonly Hero[] = [
     name: 'Warden',
     title: 'Iron, bound in brass',
     hearts: 5,
-    might: 14,
+    might: 15,
     crit: 0.05,
     skin: 0,
     trait: 'Breaks shields and shells with the first blow.',
-    ability: { name: 'Bulwark', text: 'A wall of light closes the drain for 9 seconds and throws the ball back up.' },
+    ability: { name: 'Bulwark', text: 'A wall of light closes the drain for 9 seconds. Every bounce off it looses 4 shards.' },
     unlock: '',
   },
   {

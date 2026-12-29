@@ -133,9 +133,16 @@ export class OfferView {
     );
   }
 
+  /** Cards first, then the buttons below them. */
+  private get stops(): HTMLButtonElement[] {
+    return [...this.root.querySelectorAll<HTMLButtonElement>('.card, footer button')];
+  }
+
   private mark(i: number): void {
     this.at = i;
-    this.root.querySelectorAll('.card').forEach((card, k) => card.classList.toggle('marked', k === i));
+    this.stops.forEach((stop, k) => {
+      stop.classList.toggle('marked', k === i);
+    });
   }
 
   private pick(i: number): void {
@@ -161,12 +168,12 @@ export class OfferView {
     this.show();
   }
 
-  /** The flipper keys walk along the cards, the launch key takes one. */
+  /** The flipper keys walk along, the launch key takes what is marked. */
   act(action: Action): void {
-    if (action === 'left') this.mark((this.at + this.count - 1) % this.count);
-    else if (action === 'right') this.mark((this.at + 1) % this.count);
-    else if (action === 'use') this.pick(this.at);
-    else if (action === 'pause') this.leave();
+    const { stops } = this;
+    if (action === 'left') this.mark((this.at + stops.length - 1) % stops.length);
+    else if (action === 'right') this.mark((this.at + 1) % stops.length);
+    else if (action === 'use') stops[this.at]?.click();
   }
 
   digit(n: number): void {

@@ -22,6 +22,7 @@ const JOBS: Record<string, string[]> = {
   icons: ['atlas', 'icons'],
   interface: ['interface'],
   title: ['title'],
+  sign: ['sign'],
 };
 
 const run = (command: string, args: string[]): Promise<void> =>
@@ -66,7 +67,26 @@ const pack = async (file: string): Promise<void> => {
 };
 const files = readdirSync(work);
 for (const file of files.filter((f) => f.endsWith('.json'))) copyFileSync(work + file, assets + file);
-const queue = files.filter((f) => f.endsWith('.png'));
+// The sign becomes the icons of the page and of the desktop app.
+if (files.includes('sign.png')) {
+  const project = fileURLToPath(new URL('../', import.meta.url));
+  for (const size of [192, 1024])
+    await run('ffmpeg', [
+      '-y',
+      '-loglevel',
+      'error',
+      '-i',
+      `${work}sign.png`,
+      '-vf',
+      `scale=${size}:-1:flags=lanczos`,
+      `${project}public/icon-${size}.png`,
+    ]);
+  execFileSync('npx', ['tauri', 'icon', `${work}sign.png`, '--output', 'src-tauri/icons'], { cwd: project, stdio: 'ignore' });
+  // Phones and the Windows store are not among the places it goes.
+  for (const extra of readdirSync(`${project}src-tauri/icons`))
+    if (/^(android|ios|Square|StoreLogo|64x64)/.test(extra)) rmSync(`${project}src-tauri/icons/${extra}`, { recursive: true });
+}
+const queue = files.filter((f) => f.endsWith('.png') && f !== 'sign.png');
 await Promise.all(
   cpus().map(async () => {
     for (let next = queue.pop(); next; next = queue.pop()) await pack(next);

@@ -442,6 +442,10 @@
     serif;
   color: #7a6a54;
 }
+.plain.marked {
+  color: var(--ink);
+  border-color: var(--brass);
+}
 .offering footer {
   display: flex;
   justify-content: center;

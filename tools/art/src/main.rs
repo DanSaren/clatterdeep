@@ -98,6 +98,7 @@ fn show(list: &[Item], scale: f32, path: &std::path::Path) {
 }
 
 /// Creatures and things are seen a little more from the front than the table, as in the old games.
+/// The frame is generous: whatever stays empty is cut away, but a shadow must never be.
 pub fn sprite_view(scale: f32, reach: f32) -> View {
     let frame = [-reach, -reach * 1.45, reach, reach * 0.55];
     View { tilt: 46., scale, frame, samples: 1, ground: true, outline: 0.9, mood: render::studio(), only_lamp: None }
@@ -174,6 +175,7 @@ fn main() {
             let sprites = export::group(word(1));
             image::write_sheet(sprites, SCALE, 2048, &out.join(format!("{}.png", word(1))), &out.join(format!("{}.json", word(1))));
         }
+        "sign" => export::sign(&PathBuf::from(word(1))),
         "title" => export::title(&PathBuf::from(word(1))),
         "interface" => export::interface(&PathBuf::from(word(1))),
         _ => eprintln!("usage: look <table> <out.png> [scale]"),

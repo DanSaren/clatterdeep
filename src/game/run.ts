@@ -232,8 +232,7 @@ export class Run implements Climb {
     const { chamber } = this;
     chamber.phase = 'quiet';
     chamber.missiles = [];
-    const roots = this.boon('toad-bounty');
-    if (roots) this.mend(roots);
+    this.mend(1 + this.boon('toad-bounty'));
     this.score(500 * (this.stage + 1));
     if (this.stage === STAGES - 1) {
       this.end(true);
@@ -389,9 +388,10 @@ export class Run implements Climb {
   }
 
   /** For tests and pictures: puts an offer on the table. */
-  present(what: 'offer' | 'market' | 'relics'): void {
+  present(what: 'offer' | 'market' | 'relics' | 'any'): void {
     const { rng, pack, stats, stage } = this;
-    if (what === 'offer') this.push({ source: 'gate', beast: 'vixen', choices: offerBoons(rng, pack, stats, stage + 6, 'vixen') });
+    if (what === 'any') this.push({ source: 'shrine', beast: null, choices: offerBoons(rng, pack, stats, stage, null) });
+    else if (what === 'offer') this.push({ source: 'gate', beast: 'vixen', choices: offerBoons(rng, pack, stats, stage + 6, 'vixen') });
     else if (what === 'market') this.push({ source: 'market', beast: null, choices: offerMarket(rng, stats, stage) });
     else this.push({ source: 'guardian', beast: null, choices: offerRelics(rng, stats, stage + 4, 'rare') });
   }

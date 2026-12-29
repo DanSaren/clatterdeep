@@ -1,20 +1,24 @@
 import { clamp, lerp, TAU } from '../core/vec.ts';
 import type { Chamber } from '../game/chamber.ts';
+import { BEASTS } from '../game/content/boons.ts';
 import { AFFIXES } from '../game/content/foes.ts';
+import { FUSE, NAMED } from '../game/content/named.ts';
+import { CHAMBERS, PLACES } from '../game/content/places.ts';
 import type { Foe, PropState, Reward } from '../game/entities.ts';
 import type { Run } from '../game/run.ts';
 import { LIFT } from '../game/systems/foes.ts';
+import { age, isShut, untouched } from '../game/systems/named.ts';
 import { chestPrice } from '../game/systems/props.ts';
-import { GATES } from '../game/tables/shape.ts';
 import type { Ball } from '../physics/ball.ts';
-import { air, blows, Emblem } from './ambience.ts';
-import { loadPlace, type PlaceArt, picture, Sheet, surface, type Tint } from './assets.ts';
+import { air, beat, blows, Emblem } from './ambience.ts';
+import { loadTable, type PlaceArt, picture, Sheet, surface, type Tint } from './assets.ts';
 import { BallPainter } from './ballart.ts';
 import { BallView } from './ballview.ts';
+import { Critters } from './critters.ts';
 import { Effects, stamp } from './fx.ts';
 import { react } from './reactions.ts';
 import { beam, circle, light } from './shapes.ts';
-import { COS, FRAME, px, py } from './view.ts';
+import { COS, pictureOf, px, py, WINDOW } from './view.ts';
 
 export const REWARD_ART: Record<Reward['kind'], { icon: string; label: string; colour: string }> = {
   beast: { icon: '', label: '', colour: '#ffffff' },
@@ -24,7 +28,7 @@ export const REWARD_ART: Record<Reward['kind'], { icon: string; label: string; c
   market: { icon: 'relic-luckycoin', label: 'Market', colour: '#ffc060' },
   dread: { icon: 'relic-fang', label: 'Dread', colour: '#ff5a3c' },
   guardian: { icon: 'relic-crown', label: 'Onward', colour: '#ffe9a8' },
-  onward: { icon: 'relic-crown', label: 'Onward', colour: '#ffe9a8' },
+  hidden: { icon: 'relic-moon', label: 'Hidden', colour: '#c0a8ff' },
 };
 
 /** The rock beside the table, a few points wide: stretched over the page it is soft by itself. */
@@ -59,10 +63,15 @@ function promise(reward: Reward): string {
       return 'spend gold';
     case 'dread':
       return 'relic, then champions';
+    case 'hidden':
+      return 'something kept';
     default:
-      return 'a rare relic';
+      return 'and a rare relic';
   }
 }
+
+/** The light a bumper gives when it is struck. */
+const BUMP = { moss: '#ff8a3c', forge: '#ff8a3c', frost: '#6cc8ff', library: '#7cc8ff', garden: '#ff8ad0' } as const;
 
 interface Actor {
   readonly y: number;
@@ -82,10 +91,16 @@ export class Scene {
   /** Seconds since the scene began; keeps lamps and legs moving. */
   time = 0;
   shrineGlow = 0;
-  /** Called with a dim picture of the surroundings whenever the climb reaches another place. */
+  /** Called with a dim picture of the surroundings whenever another table is laid out. */
   onPlace: (backdrop: string) => void = () => {};
   private balls: BallView | null = null;
   private readonly emblem = new Emblem();
+  private readonly critters = new Critters();
+  /** How far the eye has gone down a tall table, in units of the picture, and how quickly it goes. */
+  private cam = 0;
+  private camSpeed = 0;
+  /** From 1 to 0: the dark before a table that has just been laid out. */
+  private dusk = 0;
   private readonly ctx: CanvasRenderingContext2D;
   private readonly before = new Map<number, { x: number; y: number; z: number }>();
   private scale = 0;
@@ -110,18 +125,29 @@ export class Scene {
   follow(run: Run): void {
     this.off();
     this.run = run;
+    this.look(true);
     this.fx.clear();
     this.before.clear();
     this.balls?.clear();
     this.off = run.bus.on((event) => react(this, run, event));
   }
 
+  /** How wide the window on the table is, in units, for the page to make room. */
+  get width(): number {
+    return this.run ? pictureOf(this.run.chamber.size).width : 696;
+  }
+
+  /** The top of what is seen, in units of the picture. */
+  get top(): number {
+    return this.cam;
+  }
+
   /** Fits the picture into a box on the page. Resolves once the right art is there. */
   async resize(height: number, ratio: number): Promise<void> {
-    const scale = clamp((height * ratio) / FRAME.height, 0.5, 2);
+    const scale = Math.round(clamp((height * ratio) / WINDOW, 0.5, 2) * 200) / 200;
     this.canvas.style.height = `${height}px`;
-    this.canvas.style.width = `${(height * FRAME.width) / FRAME.height}px`;
-    if (Math.abs(scale - this.scale) > 0.001) {
+    this.canvas.style.width = `${(height * this.width) / WINDOW}px`;
+    if (scale !== this.scale) {
       this.scale = scale;
       this.art = null;
       this.wanted = '';
@@ -130,22 +156,56 @@ export class Scene {
     await this.prepare();
   }
 
-  /** Loads the place the climb has come to, if it is another one. */
+  /** Loads the table the climb has come to, if it is another one. */
   async prepare(): Promise<void> {
     if (!this.run || !this.scale) return;
-    const id = this.run.place.id;
+    const { id } = this.run.chamber.shell;
     const key = `${id}@${this.scale}`;
     if (this.wanted === key) return;
     this.wanted = key;
     const { scale } = this;
-    const [art, icons, skins] = await Promise.all([loadPlace(id, scale), picture('icons'), picture('balls')]);
+    const [art, icons, skins] = await Promise.all([loadTable(id as PlaceArt['id'], scale), picture('icons'), picture('balls')]);
     if (this.wanted !== key) return;
     this.balls ??= new BallView(new BallPainter(skins));
     this.icons ??= new Sheet('icons', icons, scale);
     this.art = art;
+    this.dusk = 1;
     this.canvas.width = art.table.width;
-    this.canvas.height = art.table.height;
+    this.canvas.height = Math.round(WINDOW * scale);
+    this.look(true);
     this.onPlace(backdrop(art.table));
+  }
+
+  /** Paints the next table ahead of time, while the doors stand open. */
+  ahead(): void {
+    const { run } = this;
+    if (!run) return;
+    const step = run.stage % CHAMBERS;
+    if (step < CHAMBERS - 1) void loadTable(run.tableOf(run.stage + 1), this.scale);
+    else for (const g of run.chamber.gates) if (g.reward.kind === 'guardian') void loadTable(PLACES[g.reward.to].tables[0], this.scale);
+  }
+
+  /** The eye follows the ball up a tall table, and is back before the ball is. */
+  private look(at_once = false): void {
+    const c = this.run?.chamber;
+    if (!c) return;
+    const most = pictureOf(c.size).height - WINDOW;
+    if (most <= 0) {
+      this.cam = 0;
+      return;
+    }
+    let low = 0;
+    for (const b of c.world.balls) if (b !== c.waiting) low = Math.max(low, b.y + Math.max(0, b.vy) * 0.28);
+    const top = 330;
+    const wanted = c.chant || !low ? most : most * clamp((low - top) / (c.size.hearth - 60 - top), 0, 1);
+    if (at_once) {
+      this.cam = wanted;
+      this.camSpeed = 0;
+      return;
+    }
+    // A spring without a bounce.
+    this.camSpeed += ((wanted - this.cam) * 42 - this.camSpeed * 13) / 60;
+    this.cam = clamp(this.cam + this.camSpeed / 60, 0, most);
   }
 
   /** Remembers where the balls are, so that fast screens see them glide between two ticks. */
@@ -166,6 +226,9 @@ export class Scene {
     this.time += dt;
     this.fx.tick(dt);
     this.emblem.tick(this.run?.chamber.combo ?? 0, dt);
+    this.dusk = Math.max(0, this.dusk - dt * 2.4);
+    if (this.run) this.critters.tick(this.run.chamber, dt);
+    this.look();
     this.shake = Math.max(0, this.shake - dt * 26);
     this.tiltX *= 0.86;
     this.tiltY *= 0.86;
@@ -175,7 +238,14 @@ export class Scene {
 
   draw(alpha: number): void {
     const { ctx, art, run } = this;
-    if (!art || !run) return;
+    if (!run) return;
+    // Another table is being laid out: better dark for a moment than the wrong one.
+    if (!art || art.id !== run.chamber.shell.id) {
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.fillStyle = '#0b0a0f';
+      ctx.fillRect(0, 0, this.canvas.width, this.canvas.height);
+      return;
+    }
     const c = run.chamber;
     const s = art.scale;
     const jolt = this.shake;
@@ -188,18 +258,30 @@ export class Scene {
       ctx.fillStyle = '#0b0a0f';
       ctx.fillRect(0, 0, this.canvas.width, this.canvas.height);
     }
+    const down = Math.round(this.cam * s);
+    const tall = Math.min(this.canvas.height, art.table.height - down);
     ctx.setTransform(1, 0, 0, 1, dx, dy);
-    ctx.drawImage(art.table, 0, 0);
+    ctx.drawImage(art.table, 0, down, art.table.width, tall, 0, 0, art.table.width, tall);
+    ctx.setTransform(1, 0, 0, 1, dx, dy - down);
     this.floor(c, run, art);
     this.emblem.draw(ctx, c, s);
     this.fx.under(ctx, s);
     this.balls?.pool(ctx, c, run, s);
     this.actors(c, run, art, alpha);
     this.lamps(c, art);
-    air(ctx, art.id, this.time, s);
+    air(ctx, art.place, this.time, s, art.table.width / s, this.cam);
+    beat(ctx, c, s);
     blows(ctx, c, this.time, s);
+    this.fly(c, art);
     this.fx.draw(ctx, s, art.local, this.icons);
-    if (c.phase === 'quiet') this.signs(c, art);
+    if (c.phase === 'quiet') this.signs(c);
+    if (this.dusk > 0) {
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.globalAlpha = this.dusk ** 1.4;
+      ctx.fillStyle = '#0b0a0f';
+      ctx.fillRect(0, 0, this.canvas.width, this.canvas.height);
+      ctx.globalAlpha = 1;
+    }
   }
 
   // Layers, from the floor up.
@@ -216,6 +298,7 @@ export class Scene {
       ctx.globalAlpha = 1;
       ctx.globalCompositeOperation = 'source-over';
     }
+    if (c.chant) this.hush(c);
     for (const foe of c.foes) this.menace(foe);
     const mouth = c.shell.rail.path[0] as readonly [number, number, number];
     this.insert(art, mouth[0], mouth[1] + 62, c.phase === 'play' && c.living.length > 3, pulse);
@@ -236,8 +319,42 @@ export class Scene {
     }
     ctx.globalAlpha = 1;
     ctx.globalCompositeOperation = 'source-over';
-    if (c.drift > 0) this.bar(116, 480, 806, Math.min(1, c.drift), '#bfe8ff', '#5aa8e8');
-    if (c.bulwark > 0) this.bar(190, 406, 1090, Math.min(1, c.bulwark), '#ffe9a0', '#ffb040');
+    const { centre, hearth, bar } = c.size;
+    if (c.drift > 0) this.bar(centre - 182, centre + 182, hearth + 6, Math.min(1, c.drift), '#bfe8ff', '#5aa8e8');
+    if (c.bulwark > 0) this.bar(centre - 108, centre + 108, bar - 2, Math.min(1, c.bulwark), '#ffe9a0', '#ffb040');
+  }
+
+  /** While somebody chants the table goes dark, and the ball hangs in a ring of light. */
+  private hush(c: Chamber): void {
+    const { ctx } = this;
+    const { chant } = c;
+    if (!chant) return;
+    ctx.globalAlpha = 0.5 * chant.calm;
+    ctx.fillStyle = '#07050c';
+    ctx.fillRect(0, this.cam * this.scale, this.canvas.width, this.canvas.height);
+    const [x, y] = c.size.seal;
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.globalAlpha = chant.calm;
+    stamp(ctx, circle(chant.ours ? '#ff8ad0' : '#ffcf6a'), x, y, 116, this.time * 0.5, this.scale);
+    ctx.globalAlpha = chant.calm * 0.7;
+    const [w, tall] = [110 * this.scale, 330 * this.scale];
+    ctx.drawImage(beam(chant.ours ? '#ff8ad0' : '#ffd890'), px(x) * this.scale - w / 2, py(y + 8) * this.scale - tall * 0.95, w, tall);
+    ctx.globalAlpha = 1;
+    ctx.globalCompositeOperation = 'source-over';
+  }
+
+  private fly(c: Chamber, art: PlaceArt): void {
+    const { fly } = c;
+    if (!fly || fly.gone) return;
+    const { ctx } = this;
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.globalAlpha = 0.8;
+    this.glow('#ffd84a', fly.x, fly.y, 22, 62 + 8 * Math.sin(this.time * 9));
+    ctx.globalAlpha = 1;
+    ctx.globalCompositeOperation = 'source-over';
+    const wing = Math.floor(this.time * 26) % 4;
+    art.things.draw(ctx, `fly-${wing === 3 ? 1 : wing}`, px(fly.x), py(fly.y, 14), 1.25);
+    if (Math.random() < 0.6) this.fx.spray(fly.x, fly.y, 26, 1, '#ffe08a', 30, { life: 0.9, weight: 40, kind: 'ember', size: 4 });
   }
 
   /** Everything that means harm stands in a red light. A guardian about to strike sets the floor alight. */
@@ -312,14 +429,15 @@ export class Scene {
 
   private actors(c: Chamber, run: Run, art: PlaceArt, alpha: number): void {
     const { ctx } = this;
-    for (const [x, y] of GATES) if (!c.gates.some((g) => g.x === x)) art.local.draw(ctx, 'door', px(x), py(y - 7));
+    for (const [x, y] of c.size.gates) if (!c.gates.some((g) => g.x === x)) art.local.draw(ctx, 'door', px(x), py(y - 7));
     const list: Actor[] = art.cutouts.map((cut) => ({ y: cut.foot, paint: () => ctx.drawImage(cut.image, cut.x, cut.y) }));
+    this.critters.each((y, draw) => void list.push({ y, paint: () => draw(ctx, art) }));
     if (!run.owed && !c.shrineHolds) {
       const [x, y] = c.shell.shrine;
       list.push({ y: y + 6, paint: () => art.local.draw(ctx, 'door', px(x), py(y + 6), 0.82, 0.66) });
     }
     for (const prop of c.props) list.push({ y: prop.y, paint: () => this.prop(c, art, prop) });
-    for (const foe of c.foes) if (!foe.gone) list.push({ y: foe.y, paint: () => this.foe(art, foe) });
+    for (const foe of c.foes) if (!foe.gone) list.push({ y: foe.y, paint: () => this.foe(c, art, foe) });
     c.shell.spinners.forEach((spinner, i) => {
       const frame = Math.floor(this.time * 30 * (this.spin[i] ?? 0)) % 6;
       list.push({ y: spinner.y, paint: () => art.things.draw(ctx, `spinner-${frame}`, px(spinner.x), py(spinner.y)) });
@@ -348,7 +466,8 @@ export class Scene {
       list.push({ y: line, paint: () => this.bat(c, art, i) });
     });
     const drawn = Math.round(c.draw * 4);
-    list.push({ y: 1111, paint: () => art.things.draw(ctx, `plunger-${drawn}`, px(600), py(1113)) });
+    const [lx, ly] = c.size.launch;
+    list.push({ y: ly + 15, paint: () => art.things.draw(ctx, `plunger-${drawn}`, px(lx), py(ly + 17)) });
     list.sort((a, b) => a.y - b.y);
     for (const actor of list) actor.paint();
     for (const m of c.missiles) this.missile(art, m);
@@ -361,7 +480,7 @@ export class Scene {
     const { spec } = flipper;
     const name = `${spec.length > 70 ? 'bat' : 'small'}-${spec.side === -1 ? 'l' : 'r'}-${Math.round(flipper.lift * 8)}`;
     const stuck = (c.gummed[i] as number) > 0;
-    const tint: Tint = c.tilted > 0 ? 'dark' : stuck && art.id === 'frost' ? 'ice' : 'plain';
+    const tint: Tint = c.tilted > 0 ? 'dark' : stuck && art.place === 'frost' ? 'ice' : 'plain';
     art.things.draw(this.ctx, name, px(spec.x), py(spec.y), 1, 1, tint);
     if (stuck) {
       const at = c.flipperPoint(i);
@@ -395,6 +514,7 @@ export class Scene {
       arrow: '#ffe2a0',
       rune: '#7cf0ff',
       lamp: '#ffcf6a',
+      beat: '#ff8ad0',
       iron: '#ffffff',
     }[m.element];
     const speed = Math.hypot(m.vx, m.vy) || 1;
@@ -471,12 +591,13 @@ export class Scene {
     if (icon) this.icons?.draw(ctx, icon, x + shift - size * 0.3 * text.length - 7, y + 1, 0.4);
   }
 
-  private foe(art: PlaceArt, foe: Foe): void {
+  private foe(c: Chamber, art: PlaceArt, foe: Foe): void {
     const { ctx } = this;
     const { kind } = foe;
     const s = this.scale;
     const guard = kind.guardian !== undefined;
-    let sx = foe.affix ? 1.2 : 1;
+    const own = foe.named ? NAMED[foe.named] : null;
+    let sx = (foe.affix ? 1.2 : 1) * (own?.size ?? 1);
     if (!guard) sx *= 1.24;
     let sy = sx;
     let x = px(foe.x);
@@ -502,15 +623,29 @@ export class Scene {
       sy *= 0.4;
       sx *= 1.1;
     }
+    if (kind.id === 'pagewing' && foe.state === 'walks' && isShut(c, foe)) name = 'pagewing-shut';
+    // One about to go off swells with every tick of its clock.
+    if (foe.named === 'tick') {
+      const fuse = age(c, foe) / FUSE;
+      sx *= 1 + 0.12 * fuse * Math.max(0, Math.sin(this.time * (4 + fuse * 26)));
+      sy = sx;
+    }
+    // While somebody chants, the singer sways and the others hold their breath.
+    if (c.chant?.foe === foe) sy *= 1 + 0.05 * Math.sin(c.chant.t * 9);
     // Struck things flatten, then spring back.
     if (foe.hurt < 0.22) {
       const k = Math.sin((foe.hurt / 0.22) * Math.PI) * (guard ? 0.03 : 0.16);
       sx *= 1 + k;
       sy *= 1 - k;
     }
-    if (foe.affix) this.halo(foe);
+    if (foe.affix) this.halo(foe, AFFIXES[foe.affix].colour);
+    if (own) this.halo(foe, own.colour);
     const tint: Tint = foe.frozen > 0 ? 'ice' : foe.state === 'lies' ? 'dark' : foe.hurt < 0.06 ? 'pale' : 'plain';
-    art.local.draw(ctx, name, x, y, sx, sy, tint);
+    if (own && untouched(c, foe)) {
+      ctx.globalAlpha = 0.62;
+    }
+    art.local.draw(ctx, name, x, y, sx, sy, tint, own ? art.local.coat(kind.id, own.hue) : '');
+    ctx.globalAlpha = 1;
     if (foe.burn.left > 0 && Math.random() < 0.4)
       this.fx.spray(foe.x, foe.y, 18, 1, Math.random() < 0.5 ? '#ffb040' : '#ff6a20', 26, {
         life: 0.45,
@@ -530,21 +665,28 @@ export class Scene {
         ctx.fillRect((x + (i - foe.guard / 2) * 9 + 1) * s, (y - foe.r * 2.5 + 1) * s, 6 * s, 4 * s);
       }
     } else if (!guard && foe.hp < foe.maxHp && foe.state !== 'digs') {
-      const w = foe.r * 1.7;
+      const w = foe.r * (own ? 2.4 : 1.7);
       const top = y - foe.r * 2.45;
       ctx.fillStyle = 'rgba(14,10,16,.85)';
       ctx.fillRect((x - w / 2 - 1.5) * s, (top - 1.5) * s, (w + 3) * s, 7 * s);
       ctx.fillStyle = foe.state === 'lies' ? '#8fb0c8' : '#ff5a44';
       ctx.fillRect((x - w / 2) * s, top * s, w * clamp(foe.hp / foe.maxHp, 0, 1) * s, 4 * s);
     }
+    if (own && foe.state !== 'digs')
+      this.label(
+        foe.named === 'tick' ? `${own.name}  ${Math.max(0, Math.ceil(FUSE - age(c, foe)))}` : own.name,
+        x,
+        y - foe.r * 2.45 - 13,
+        own.colour,
+        16,
+      );
     if (foe.held > 0 && foe.state !== 'digs') this.stars(foe, x, y);
   }
 
   /** Champions stand in a ring of their own light. */
-  private halo(foe: Foe): void {
+  private halo(foe: Foe, colour: string): void {
     const { ctx } = this;
     const s = this.scale;
-    const { colour } = AFFIXES[foe.affix as NonNullable<Foe['affix']>];
     const r = foe.r * (1.25 + 0.06 * Math.sin(this.time * 4 + foe.phase));
     ctx.globalCompositeOperation = 'lighter';
     ctx.globalAlpha = 0.4;
@@ -587,11 +729,11 @@ export class Scene {
       this.glow(d.kind === 'heart' ? '#ff5a7a' : '#6cf0c0', d.x, d.y, d.z + 6, d.kind === 'heart' ? 34 : 15);
     }
     ctx.globalAlpha = 0.34 * flicker;
-    for (const x of [147, 473]) this.glow('#ffb04a', x, 78, 118, 34);
+    for (const side of [-151, 175]) this.glow('#ffb04a', c.size.centre + side, 78, 118, 34);
     for (const prop of c.props) {
       if (prop.kind === 'bumper' && prop.touched < 0.3) {
         ctx.globalAlpha = (0.3 - prop.touched) * 3.2;
-        this.glow(art.id === 'frost' ? '#6cc8ff' : '#ff8a3c', prop.x, prop.y, 16, 84);
+        this.glow(BUMP[art.place], prop.x, prop.y, 16, 84);
       } else if (prop.kind === 'torch' && prop.done) {
         ctx.globalAlpha = 0.6 * flicker;
         this.glow('#ff9a3a', prop.x, prop.y, 28, 56);
@@ -599,12 +741,12 @@ export class Scene {
     }
     for (const g of c.gates) {
       ctx.globalAlpha = 0.75 * flicker;
-      this.glow(g.reward.kind === 'beast' ? '#ffe0a0' : REWARD_ART[g.reward.kind].colour, g.x, 78, 26, 50);
+      this.glow(g.reward.kind === 'beast' ? BEASTS[g.reward.beast].colour : REWARD_ART[g.reward.kind].colour, g.x, 78, 26, 56);
     }
     ctx.globalAlpha = 1;
     ctx.globalCompositeOperation = 'source-over';
     if (c.phase === 'quiet' && Math.random() < 0.35)
-      this.fx.spray(60 + Math.random() * 480, 200 + Math.random() * 700, 0, 1, '#ffe6b0', 10, {
+      this.fx.spray(60 + Math.random() * (c.size.right - 100), 200 + Math.random() * (c.size.hearth - 100), 0, 1, '#ffe6b0', 10, {
         life: 1.4,
         weight: -80,
         size: 3,
@@ -613,18 +755,17 @@ export class Scene {
   }
 
   /** What waits behind each open door. */
-  private signs(c: Chamber, art: PlaceArt): void {
+  private signs(c: Chamber): void {
     if (!this.icons) return;
     for (const g of c.gates) {
       const y = py(g.y, 34) + Math.sin(this.time * 2.6 + g.x) * 2.5;
       const { icon, label } = REWARD_ART[g.reward.kind];
       const beast = g.reward.kind === 'beast' ? g.reward.beast : null;
+      const place = g.reward.kind === 'guardian' ? PLACES[g.reward.to] : null;
       const big = icon === 'purse' || icon.startsWith('life') ? 1.1 : 0.56;
-      this.icons.draw(this.ctx, beast ? `${beast}-gift` : icon, px(g.x), y, big);
-      const names = { ram: 'Thrum', vixen: 'Cinnabar', owl: 'Hushwing', toad: 'Mossback' };
-      this.label(beast ? names[beast] : label, px(g.x), py(g.y) + 13, '#fff0cc', 16);
+      this.icons.draw(this.ctx, beast ? `${beast}-gift` : place ? `place-${place.id}` : icon, px(g.x), y, big);
+      this.label(beast ? BEASTS[beast].name : place ? place.name.replace('The ', '') : label, px(g.x), py(g.y) + 13, '#fff0cc', 16);
       this.label(promise(g.reward), px(g.x), py(g.y) + 27, '#d8c8a4', 12);
     }
-    void art;
   }
 }

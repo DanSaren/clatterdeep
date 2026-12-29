@@ -1,6 +1,6 @@
 import type { Ball } from '../physics/ball.ts';
 import { type Depth, NEAR_STEPS, type PlaceArt, surface } from './assets.ts';
-import { COS, FRAME, SIN } from './view.ts';
+import { COS, SIN } from './view.ts';
 
 /** Direction to the light, in the eyes of the camera: right, down, towards the viewer. */
 const LIGHT = (() => {
@@ -133,9 +133,9 @@ export class BallPainter {
         let fr = 120;
         let fg = 130;
         let fb = 160;
-        if (floor) {
-          const fx = Math.min(floor.width - 1, Math.max(0, ((px + (i + 0.5) * step + u * 34) / FRAME.width) * floor.width)) | 0;
-          const fy = Math.min(floor.height - 1, Math.max(0, ((py + (j + 0.5) * step + v * 34) / FRAME.height) * floor.height)) | 0;
+        if (floor && depth) {
+          const fx = Math.min(floor.width - 1, Math.max(0, ((px + (i + 0.5) * step + u * 34) / depth.width) * floor.width)) | 0;
+          const fy = Math.min(floor.height - 1, Math.max(0, ((py + (j + 0.5) * step + v * 34) / depth.height) * floor.height)) | 0;
           const f = (fy * floor.width + fx) * 4;
           fr = floor.data[f] as number;
           fg = floor.data[f + 1] as number;

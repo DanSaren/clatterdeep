@@ -2,27 +2,28 @@
 use crate::decor::shards;
 use crate::math::*;
 use crate::paint::*;
+use crate::people;
 use crate::props::{brass, iron, oak};
 use crate::scene::Model;
 use crate::sdf::*;
 
 const O: V3 = v(0., 0., 0.);
 
-struct Gait {
+pub struct Gait {
     /// Lift and swing of the left and right foot, and the bob and sway of the body.
-    left: (f32, f32),
-    right: (f32, f32),
-    bob: f32,
-    sway: f32,
+    pub left: (f32, f32),
+    pub right: (f32, f32),
+    pub bob: f32,
+    pub sway: f32,
 }
 
-fn gait(w: f32) -> Gait {
+pub fn gait(w: f32) -> Gait {
     let a = w * 6.2832;
     let foot = |a: f32| (a.sin().max(0.) * 5., a.cos() * 5.);
     Gait { left: foot(a), right: foot(a + 3.1416), bob: (2. * a).sin().abs() * 1.8, sway: a.sin() * 4. }
 }
 
-fn eyes(m: &mut Model, at: V3, gap: f32, r: f32, colour: u32) {
+pub fn eyes(m: &mut Model, at: V3, gap: f32, r: f32, colour: u32) {
     for s in [-1., 1.] {
         let c = at + v(gap * s, 0., 0.);
         m.add(egg(c, v(r, r * 0.6, r * 0.9)).ry(0.), glow(colour, 1.9));
@@ -31,7 +32,7 @@ fn eyes(m: &mut Model, at: V3, gap: f32, r: f32, colour: u32) {
 }
 
 /// Heavy lids make a round eye angry.
-fn brow(m: &mut Model, at: V3, gap: f32, size: f32, mat: Mat) {
+pub fn brow(m: &mut Model, at: V3, gap: f32, size: f32, mat: Mat) {
     for s in [-1., 1.] {
         m.add(limb(at + v(s * gap * 0.3, 0.6, -size * 0.35), at + v(s * (gap + size), -0.6, size * 0.45), size * 0.42, size * 0.3), mat);
     }
@@ -660,7 +661,7 @@ pub struct Kind {
     pub build: fn(f32, f32) -> Model,
 }
 
-pub const ALL: [Kind; 12] = [
+pub const ALL: [Kind; 20] = [
     Kind { name: "burrkin", build: burrkin },
     Kind { name: "shellback", build: shellback },
     Kind { name: "puffcap", build: puffcap },
@@ -673,10 +674,20 @@ pub const ALL: [Kind; 12] = [
     Kind { name: "barrowman", build: barrowman },
     Kind { name: "sleetwing", build: sleetwing },
     Kind { name: "candlewidow", build: candlewidow },
+    Kind { name: "inkling", build: people::inkling },
+    Kind { name: "pagewing", build: people::pagewing },
+    Kind { name: "tomeling", build: people::tomeling },
+    Kind { name: "shushling", build: people::shushling },
+    Kind { name: "thornling", build: people::thornling },
+    Kind { name: "humblewick", build: people::humblewick },
+    Kind { name: "snapjaw", build: people::snapjaw },
+    Kind { name: "lullabell", build: people::lullabell },
 ];
 
-pub const GUARDIANS: [Kind; 3] = [
+pub const GUARDIANS: [Kind; 5] = [
     Kind { name: "gnarl", build: gnarl },
     Kind { name: "maw", build: maw },
     Kind { name: "belleater", build: belleater },
+    Kind { name: "bookwyrm", build: people::bookwyrm },
+    Kind { name: "rosamund", build: people::rosamund },
 ];

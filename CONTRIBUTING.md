@@ -6,7 +6,7 @@ src/physics    balls, flippers, walls: knows nothing of hearts or gold
 src/game       the rules: no screen, no sound, no browser
   tables/      the shape of every table, shared by the physics and the painter
   content/     what there is: heroes, foes, blessings, relics, talents, places (plain data)
-  systems/     what happens: balls, blessings, drops, foes, missiles, props, waves
+  systems/     what happens: balls, blasts, blessings, drops, foes, named, props, rhythm, secrets, waves
   chamber.ts   one table and everything on it
   run.ts       one climb: hearts, gold, offers, doors
   stats.ts     everything that follows from what a hero carries
@@ -50,19 +50,26 @@ sculpture in `tools/art/src/relics.rs`.
 function for the moment it answers to: `strike`, `flipped`, `bumped`, `nudged`, `fell`.
 
 **A creature.** One entry in `src/game/content/foes.ts` and its name in `places.ts`. Most behaviour is data: `guard`,
-`spits`, `sways`, `bursts`, `rises`, `mends`. Sculpt it in `tools/art/src/foes.rs` as a function of its walk and its
-strike.
+`spits`, `sways`, `bursts`, `rises`, `mends`, `splits`, `shuts`, `grabs`, `sings`. Sculpt it in `tools/art/src/foes.rs` or
+`people.rs` as a function of its walk and its strike.
+
+**A chant.** One line of text at a guardian in `foes.ts`: `L . R . B .`, where a word is half a beat. A test makes sure
+that two hands can play it.
+
+**Somebody with a name.** One entry in `src/game/content/named.ts`, and the rule they break in `systems/named.ts`. They
+borrow a body and turn its colours, so they need no picture of their own.
 
 **A layout.** One entry in `LAYOUTS` in `places.ts`. A test makes sure that nothing stands in a wall on any table.
 
-**A table.** Its lines go into `src/game/tables/shells.ts`, its materials into `theme` in `tools/art/src/table.rs`, and
+**A table.** Tables may be wider or taller than the smallest one: `sized(dx, dy)` moves everything that must move. Its
+lines go into `src/game/tables/shells.ts`, its materials into `theme` in `tools/art/src/table.rs`, and
 what lies about on it into `decor.rs`. The painter reads the same lines as the physics, so picture and collision cannot
 disagree. Its tune is written out in `src/audio/score.ts`.
 
 ## Pictures
 
 ```sh
-npm run art                  # everything: about five minutes on every core
+npm run art                  # everything: about fifteen minutes on every core
 npm run art -- moss icons    # some groups only; their names are at the top of tools/art.ts
 cd tools/art && cargo run --release -- sheet look.png foes 2     # a quick look at a group
 cd tools/art && cargo run --release -- look forge look.png 0.6   # a quick look at a table

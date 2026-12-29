@@ -23,6 +23,10 @@ export interface Profile {
   wins: number;
   felled: Partial<Record<string, number>>;
   relics: string[];
+  /** Secrets found, and the named who were felled, with how often. */
+  secrets: string[];
+  named: Partial<Record<string, number>>;
+  flawless: number;
   best: Best[];
   /** Lessons already given. */
   tips: string[];
@@ -42,6 +46,9 @@ export const newProfile = (): Profile => ({
   wins: 0,
   felled: {},
   relics: [],
+  secrets: [],
+  named: {},
+  flawless: 0,
   best: [],
   tips: [],
 });

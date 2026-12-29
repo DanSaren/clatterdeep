@@ -11,13 +11,13 @@ const here = fileURLToPath(new URL('./art/', import.meta.url));
 const work = `${here}target/out/`;
 const assets = fileURLToPath(new URL('../src/assets/', import.meta.url));
 
+const PLACES = ['moss', 'library', 'garden', 'forge', 'frost'];
+const TABLES = ['moss', 'rootshaft', 'library', 'reading', 'garden', 'walk', 'forge', 'casting', 'frost', 'stair'];
+
 const JOBS: Record<string, string[]> = {
-  'table-moss': ['table', 'moss'],
-  'table-forge': ['table', 'forge'],
-  'table-frost': ['table', 'frost'],
-  moss: ['atlas', 'moss'],
-  forge: ['atlas', 'forge'],
-  frost: ['atlas', 'frost'],
+  ...Object.fromEntries(TABLES.map((id) => [`table-${id}`, ['table', id]])),
+  ...Object.fromEntries(PLACES.map((id) => [id, ['atlas', id]])),
+  ...Object.fromEntries(PLACES.map((id) => [`flank-${id}`, ['flank', id]])),
   things: ['atlas', 'things'],
   icons: ['atlas', 'icons'],
   interface: ['interface'],

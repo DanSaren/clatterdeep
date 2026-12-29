@@ -25,7 +25,7 @@ function rollRarity(rng: Rng, stats: Stats, stage: number): Rarity {
 const MAX_LEVEL = 5;
 
 /** Three blessings. Whoever already helps you is a little more likely to offer again. */
-export function offerBoons(rng: Rng, pack: Pack, stats: Stats, stage: number, beast: BeastId | null, count = 3): Choice[] {
+export function offerBoons(rng: Rng, pack: Pack, stats: Stats, stage: number, beast: BeastId | null, count = 3 + stats.choices): Choice[] {
   const slots = new Map<string, BoonId>();
   for (const id of pack.boons.keys()) if (!['gift', 'bounty', 'pact'].includes(BOONS[id].slot)) slots.set(BOONS[id].slot, id);
   const friends = new Set([...pack.boons.keys()].flatMap((id) => BOONS[id].beasts));
@@ -81,7 +81,7 @@ export function pickRelic(rng: Rng, stats: Stats, stage: number, floor: Rarity =
   return rng.weighted(pool, (r) => ((r.rarity === 'common' ? 1 : 1 + stats.luck) * weights[r.rarity]) / count(r.rarity)).id;
 }
 
-export function offerRelics(rng: Rng, stats: Stats, stage: number, floor: Rarity, count = 3): Choice[] {
+export function offerRelics(rng: Rng, stats: Stats, stage: number, floor: Rarity, count = 3 + stats.choices): Choice[] {
   const seen = new Set<RelicId>();
   return Array.from({ length: count }, () => {
     const relic = pickRelic(rng, stats, stage, floor, seen);

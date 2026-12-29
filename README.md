@@ -4,7 +4,7 @@
   A pinball roguelike. The bell at the summit has stopped, and somebody small and round will have to climb.
 </p>
 
-![A fight on the Bell Summit](docs/summit.webp)
+![Rosamund, the rose who was promised a visit](docs/garden.webp)
 
 Gravity wants you back at the bottom. Every table is a chamber of the mountain, every way on is a door you have to
 _shoot_, and every creature on the way down is a bumper with opinions.
@@ -13,13 +13,16 @@ _shoot_, and every creature on the way down is a bumper with opinions.
   tilt if you overdo it.
 - **Your hands count.** Every shot from a flipper throws light at the lowest foe. A guardian's blow rolls down the table
   as a wave: raise a flipper at the right moment and it flies back.
+- **The mountain has a rhythm.** Guardians chant, and your flippers answer, left and right, beat for beat. A drumming
+  hare teaches you to do the same to them.
 - **The table fights with you.** Bumpers, spinners and the track loose shards at whatever walks. Runes, torches and
   cracked walls hide things for those who aim.
-- **Builds made of pinball.** Four old beasts bless your _strike_, your _flippers_, your _bumpers_ and your _nudge_. Two
-  beasts who both like you make a pact. 22 relics stack on top.
-- **Three places, twelve creatures, three guardians** who warn before they strike.
+- **Builds made of pinball.** Five old beasts bless your _strike_, your _flippers_, your _bumpers_ and your _nudge_. Two
+  beasts who both like you make a pact. 37 relics stack on top.
+- **Five places, ten tables, 21 creatures, five guardians**, and a choice of the way. Now and then you meet somebody
+  with a name, and a rule of their own.
 - **Long combos** make the mountain itself ring, and mend you when you are hurt.
-- **Three heroes, a hearth that remembers, and five tolls** for those who have rung the bell.
+- **Four heroes, nine secrets, a hearth that remembers, and five tolls** for those who have rung the bell.
 
 ## Play
 
@@ -43,6 +46,8 @@ To update, run the same installer or command again. Your progress stays.
 | Pause                           | <kbd>Esc</kbd>                                                                | Start        |
 
 Mouse buttons and touch work the flippers as well. All keys can be changed in the settings.
+
+![The Bookwyrm chants, and the flippers answer](docs/chant.webp)
 
 ![A new level: three old beasts offer a blessing](docs/blessing.webp)
 

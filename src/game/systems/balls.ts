@@ -1,39 +1,43 @@
 import type { Vec } from '../../core/vec.ts';
 import type { Ball } from '../../physics/ball.ts';
+import { GRAVITY } from '../../physics/world.ts';
 import { type Chamber, TICK } from '../chamber.ts';
 import type { Gate } from '../entities.ts';
-import { GATE_WIDTH, TABLE } from '../tables/shape.ts';
+import { GATE_WIDTH, type Size } from '../tables/shape.ts';
+import { whirled } from './secrets.ts';
 
-const LANE = 584;
-const DRAIN = 1150;
+/** The spring is as strong as its table is tall: the gentlest pull still brings a ball over the top. */
+export const launchSpeed = (size: Size, power: number): number => Math.sqrt((1330 + 370 * power) ** 2 + 2.3 * GRAVITY * size.dy);
 
 export function launchBall(c: Chamber, power: number): void {
   const ball = c.waiting;
   if (!ball) return;
   ball.held = false;
-  ball.vy = -(1330 + 370 * power);
+  ball.vy = -launchSpeed(c.size, power);
   c.waiting = null;
   c.draw = 0;
   c.drawing = false;
   c.autoLaunch = 0;
   c.safe = Math.max(c.safe, c.climb.stats.save * (c.climb.toll >= 4 ? 0.5 : 1));
+  c.fresh = 0;
   c.climb.bus.emit({ type: 'launch', power });
   if (!c.twinned && c.climb.relic('twin')) {
     c.twinned = true;
-    for (let i = 0; i < c.climb.relic('twin'); i++) c.addBall(298 + i * 30, 130, 40 - i * 80, 60);
+    for (let i = 0; i < c.climb.relic('twin'); i++) c.addBall(c.size.centre + i * 30, 130, 40 - i * 80, 60);
   }
 }
 
 /** Looks after every ball: the plunger, the shrine, the track, the gates and the fall. */
 export function ballsTick(c: Chamber): void {
   if (c.waiting) {
+    if (c.climb.launches && !c.drawing && c.autoLaunch <= 0) c.autoLaunch = 1.1;
     if (c.drawing) c.draw = Math.min(1, c.draw + TICK * 1.5);
     if (c.autoLaunch > 0) {
-      c.autoLaunch -= TICK;
+      if (!c.chant) c.autoLaunch -= TICK;
       if (c.autoLaunch <= 0) launchBall(c, 0.8);
     }
   }
-  shrine(c);
+  if (!c.chant) shrine(c);
   c.world.pull = c.phase === 'quiet' && c.quiet > 9 ? updraught(c) : null;
   if (c.phase === 'quiet' && c.quiet > CARRY) carry(c);
   for (const ball of [...c.world.balls]) {
@@ -45,22 +49,21 @@ export function ballsTick(c: Chamber): void {
     mouth(c, ball);
     spinners(c, ball);
     sideLane(c, ball);
-    if (c.bulwark > 0 && ball.y > 1092 && ball.x > 170 && ball.x < 426 && ball.vy > 0) {
-      ball.y = 1092;
+    if (c.bulwark > 0 && ball.y > c.size.bar && Math.abs(ball.x - c.size.centre) < 128 && ball.vy > 0) {
+      ball.y = c.size.bar;
       ball.vy = -1180;
-      ball.vx += (TABLE.centre - ball.x) * 0.8;
-      c.shard(ball.x, 1080, 4, 1.1);
+      ball.vx += (c.size.centre - ball.x) * 0.8;
+      c.shard(ball.x, c.size.bar - 12, 4, 1.1);
       c.climb.bus.emit({ type: 'bounce', x: ball.x });
-    } else if (ball.y > DRAIN) drain(c, ball);
+    } else if (ball.y > c.size.drain) drain(c, ball);
   }
 }
 
 /** A ball that never left the launch lane goes back on the plunger. */
 function lane(c: Chamber, ball: Ball): void {
-  if (ball.x < LANE || ball.y < 1088 || ball.vy < -20 || c.waiting) return;
+  if (ball.x < c.size.lane || ball.y < c.size.launch[1] - 8 || ball.vy < -20 || c.waiting) return;
   ball.held = true;
-  ball.x = 600;
-  ball.y = 1096;
+  [ball.x, ball.y] = c.size.launch;
   ball.vx = 0;
   ball.vy = 0;
   c.waiting = ball;
@@ -112,7 +115,7 @@ function shrine(c: Chamber): void {
     ball.held = false;
     ball.y = y + 44;
     // Out towards the middle, so the way down ends at a flipper.
-    ball.vx = (TABLE.centre - x) * 0.35;
+    ball.vx = (c.size.centre - x) * 0.35;
     ball.vy = 240;
     c.climb.bus.emit({ type: 'kickout', x, y });
     return;
@@ -148,14 +151,15 @@ function spinners(c: Chamber, ball: Ball): void {
     c.ring(60);
     c.climb.glow(4);
     c.shard(ball.x, ball.y, 2, 0.6);
+    whirled(c, index, s.x, s.y);
     c.climb.bus.emit({ type: 'spinner', index, speed: Math.abs(ball.vy) });
   });
 }
 
 function sideLane(c: Chamber, ball: Ball): void {
-  if (c.boots <= 0 || ball.y < 930 || ball.y > 1000 || ball.vy < 0) return;
-  if (ball.x > 61 && ball.x < 535) return;
-  if (ball.x > TABLE.right) return;
+  if (c.boots <= 0 || ball.y < c.size.hearth + 130 || ball.y > c.size.hearth + 200 || ball.vy < 0) return;
+  if (ball.x > 61 && ball.x < c.size.right - 37) return;
+  if (ball.x > c.size.right) return;
   c.boots--;
   ball.vy = -1250;
   ball.vx = 0;
@@ -168,7 +172,9 @@ function drain(c: Chamber, ball: Ball): void {
   c.minds.delete(ball.id);
   const others = c.world.balls.some((b) => b !== c.waiting);
   if (others) return;
-  const saved = c.safe > 0 || c.phase !== 'play';
+  const hauled = c.safe <= 0 && c.phase === 'play' && c.anchors > 0;
+  if (hauled) c.anchors--;
+  const saved = hauled || c.safe > 0 || c.phase !== 'play';
   c.climb.bus.emit({ type: 'drain', saved });
   if (!saved) {
     c.combo = 0;
@@ -179,7 +185,7 @@ function drain(c: Chamber, ball: Ball): void {
 }
 
 function enters(c: Chamber, ball: Ball): boolean {
-  if (c.phase !== 'quiet' || ball.y > TABLE.top + ball.r + 7 || (ball.vy > -60 && c.quiet < 9)) return false;
+  if (c.phase !== 'quiet' || ball.y > c.size.top + ball.r + 7 || (ball.vy > -60 && c.quiet < 9)) return false;
   const gate = c.gates.find((g) => Math.abs(ball.x - g.x) < GATE_WIDTH / 2 - 4);
   if (!gate) return false;
   c.phase = 'leaving';
@@ -215,7 +221,7 @@ function nearGate(c: Chamber, ball: Ball): Gate | undefined {
 /** A ball that lies somewhere for no reason is shaken loose, as every good table does. */
 function rouse(c: Chamber, ball: Ball): void {
   const mind = c.mind(ball);
-  if (Math.hypot(ball.x - mind.x, ball.y - mind.y) > 8 || ball.x > LANE || c.world.flippers.some((f) => f.pressed)) {
+  if (Math.hypot(ball.x - mind.x, ball.y - mind.y) > 8 || ball.x > c.size.lane || c.world.flippers.some((f) => f.pressed)) {
     mind.x = ball.x;
     mind.y = ball.y;
     mind.still = 0;
@@ -224,7 +230,7 @@ function rouse(c: Chamber, ball: Ball): void {
   mind.still += TICK;
   if (mind.still < 1.6) return;
   mind.still = 0;
-  ball.vx += (ball.x < TABLE.centre ? 1 : -1) * 170;
+  ball.vx += (ball.x < c.size.centre ? 1 : -1) * 170;
   ball.vy -= 330;
   c.climb.bus.emit({ type: 'nudge', dx: 0, dy: -1 });
 }
@@ -233,7 +239,7 @@ function rouse(c: Chamber, ball: Ball): void {
 function updraught(c: Chamber): (ball: Ball) => readonly [number, number] {
   const strength = Math.min(2100, 260 + (c.quiet - 9) * 190);
   return (ball) => {
-    if (ball.x > LANE) return [0, 0];
+    if (ball.x > c.size.lane) return [0, 0];
     const near = nearGate(c, ball);
     if (!near) return [0, 0];
     return [(near.x - ball.x) * Math.min(9, strength / 160) - ball.vx * 1.6, -strength - ball.vy * 0.4];

@@ -11,9 +11,20 @@ export type FoeId =
   | 'barrowman'
   | 'sleetwing'
   | 'candlewidow'
+  | 'inkling'
+  | 'blot'
+  | 'pagewing'
+  | 'tomeling'
+  | 'shushling'
+  | 'thornling'
+  | 'humblewick'
+  | 'snapjaw'
+  | 'lullabell'
   | 'gnarl'
   | 'maw'
-  | 'belleater';
+  | 'belleater'
+  | 'bookwyrm'
+  | 'rosamund';
 
 export interface FoeKind {
   readonly id: FoeId;
@@ -38,12 +49,31 @@ export interface FoeKind {
   readonly rises?: boolean;
   /** Mends others this often, in seconds. */
   readonly mends?: number;
+  /** Falls apart into two of these. */
+  readonly splits?: FoeId;
+  /** Opens and shuts like a book, this many seconds each way. Shut, nothing gets through. */
+  readonly shuts?: number;
+  /** While it is about, combos end sooner and the lantern leaks. */
+  readonly hushes?: boolean;
+  /** Stands its ground after a while, catches the ball and spits it back. */
+  readonly grabs?: boolean;
+  /** Sings two notes this often, in seconds: one for each flipper. */
+  readonly sings?: number;
+  /** Rests, then darts. */
+  readonly darts?: boolean;
   readonly guardian?: Guardian;
   readonly lore: string;
 }
 
 export interface Guardian {
   readonly title: string;
+  /** What it does in turn: one heavy blow, two at once upon the other, or a chant. */
+  readonly turns: readonly ('blow' | 'double' | 'chant')[];
+  /**
+   * Its rhythms, the second one for when it is angry. A word is half a beat:
+   * L and R for a side, B for both, a dot for silence.
+   */
+  readonly chants: readonly [string, string];
   /** Seconds between heavy blows, and how long the warning lasts. */
   readonly every: number;
   readonly warning: number;
@@ -189,9 +219,116 @@ const list: readonly FoeKind[] = [
     lore: 'Her light mends the others. Put it out first.',
   },
   {
+    id: 'inkling',
+    name: 'Inkling',
+    hp: 24,
+    speed: 20,
+    radius: 21,
+    sparks: 2,
+    gold: 2,
+    cost: 1.2,
+    splits: 'blot',
+    lore: 'Spilt once, and has been in every sentence since.',
+  },
+  {
+    id: 'blot',
+    name: 'Blot',
+    hp: 9,
+    speed: 30,
+    radius: 14,
+    sparks: 1,
+    gold: 1,
+    cost: 0.4,
+    lore: 'What is left when an Inkling changes its mind.',
+  },
+  {
+    id: 'pagewing',
+    name: 'Pagewing',
+    hp: 18,
+    speed: 25,
+    radius: 20,
+    sparks: 2,
+    gold: 3,
+    cost: 1.2,
+    sways: 60,
+    shuts: 2.2,
+    lore: 'Hit it while it is open. Shut, it has nothing to say.',
+  },
+  {
+    id: 'tomeling',
+    name: 'Tomeling',
+    hp: 46,
+    speed: 12,
+    radius: 25,
+    sparks: 5,
+    gold: 6,
+    cost: 2.2,
+    guard: 3,
+    lore: 'Three clasps, eleven hundred pages, one opinion.',
+  },
+  {
+    id: 'shushling',
+    name: 'Shushling',
+    hp: 26,
+    speed: 14,
+    radius: 21,
+    sparks: 4,
+    gold: 5,
+    cost: 2,
+    hushes: true,
+    lore: 'Combos die young near her, and lanterns go dim. Quiet, please.',
+  },
+  {
+    id: 'thornling',
+    name: 'Thornling',
+    hp: 25,
+    speed: 23,
+    radius: 20,
+    sparks: 2,
+    gold: 3,
+    cost: 1,
+    lore: 'A rosebud with a stick and a grudge.',
+  },
+  {
+    id: 'humblewick',
+    name: 'Humblewick',
+    hp: 15,
+    speed: 44,
+    radius: 19,
+    sparks: 2,
+    gold: 3,
+    cost: 1.2,
+    darts: true,
+    lore: 'Too fat to fly. It has not been told, and nobody wants to be the one.',
+  },
+  {
+    id: 'snapjaw',
+    name: 'Snapjaw',
+    hp: 38,
+    speed: 15,
+    radius: 25,
+    sparks: 4,
+    gold: 6,
+    cost: 2,
+    grabs: true,
+    lore: 'Catches whatever is round, chews on it, and thinks better of it.',
+  },
+  {
+    id: 'lullabell',
+    name: 'Lullabell',
+    hp: 28,
+    speed: 11,
+    radius: 21,
+    sparks: 5,
+    gold: 6,
+    cost: 2.4,
+    sings: 7,
+    lore: 'Two notes, left and right. Answer both, or doze off.',
+  },
+  {
     id: 'gnarl',
     name: 'Old Gnarl',
-    hp: 520,
+    hp: 1,
     speed: 0,
     radius: 50,
     sparks: 30,
@@ -199,7 +336,9 @@ const list: readonly FoeKind[] = [
     cost: 0,
     guardian: {
       title: 'who remembers the forest',
-      every: 13,
+      turns: ['blow', 'chant'],
+      chants: ['L . R . L . R .', 'L . R . L R L .'],
+      every: 12,
       warning: 4,
       stagger: 0.09,
       brood: 'burrkin',
@@ -212,7 +351,7 @@ const list: readonly FoeKind[] = [
   {
     id: 'maw',
     name: 'Mother Maw',
-    hp: 1750,
+    hp: 1.05,
     speed: 0,
     radius: 54,
     sparks: 40,
@@ -220,7 +359,9 @@ const list: readonly FoeKind[] = [
     cost: 0,
     guardian: {
       title: 'the furnace that learned hunger',
-      every: 12,
+      turns: ['double', 'chant', 'blow'],
+      chants: ['L . L . R . R . B .', 'L L . R R . L . R . B .'],
+      every: 11,
       warning: 3.8,
       stagger: 0.085,
       brood: 'keggit',
@@ -231,9 +372,56 @@ const list: readonly FoeKind[] = [
     lore: 'They fed her coal, then doors, then questions.',
   },
   {
+    id: 'bookwyrm',
+    name: 'The Bookwyrm',
+    hp: 0.95,
+    speed: 0,
+    radius: 52,
+    sparks: 40,
+    gold: 80,
+    cost: 0,
+    guardian: {
+      title: 'who has read the ending',
+      turns: ['chant', 'blow', 'chant'],
+      chants: ['L . R . L R L .', 'L R L . R L R .'],
+      every: 10.5,
+      warning: 3.8,
+      stagger: 0.085,
+      brood: 'inkling',
+      broodSize: 2,
+      spits: 0,
+      blow: 'draws breath to read aloud',
+    },
+    lore: 'It was going to stop after this chapter. That was a hundred years ago.',
+  },
+  {
+    id: 'rosamund',
+    name: 'Rosamund',
+    hp: 1,
+    speed: 0,
+    radius: 50,
+    sparks: 40,
+    gold: 80,
+    cost: 0,
+    guardian: {
+      title: 'the rose who was promised a visit',
+      turns: ['blow', 'chant', 'double'],
+      // In three, as a waltz should be.
+      chants: ['L . . R . . L . . R . .', 'L . R L . . R . L R . . B . .'],
+      every: 11,
+      warning: 3.8,
+      stagger: 0.085,
+      brood: 'thornling',
+      broodSize: 3,
+      spits: 7,
+      blow: 'spreads her thorns',
+    },
+    lore: 'She set the table. She is still setting it.',
+  },
+  {
     id: 'belleater',
     name: 'The Bell-Eater',
-    hp: 5200,
+    hp: 1.1,
     speed: 0,
     radius: 52,
     sparks: 0,
@@ -241,7 +429,9 @@ const list: readonly FoeKind[] = [
     cost: 0,
     guardian: {
       title: 'who swallowed the morning',
-      every: 11,
+      turns: ['chant', 'blow', 'double'],
+      chants: ['L . R L . R L . R . B .', 'L R L . R L R . L . R . B . B .'],
+      every: 10,
       warning: 3.6,
       stagger: 0.08,
       brood: 'sleetwing',
@@ -252,6 +442,9 @@ const list: readonly FoeKind[] = [
     lore: 'No bell, no dawn. No dawn, no end to the night shift.',
   },
 ];
+
+/** Life of a guardian, by how far up its place lies in this climb. */
+export const GUARDIAN_LIFE = [620, 2100, 5600, 12500] as const;
 
 export const FOES = Object.fromEntries(list.map((f) => [f.id, f])) as Record<FoeId, FoeKind>;
 

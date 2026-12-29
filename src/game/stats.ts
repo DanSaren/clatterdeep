@@ -30,6 +30,8 @@ export interface Stats {
   readonly tilt: number;
   readonly price: number;
   readonly luck: number;
+  /** More cards in every offer. */
+  readonly choices: number;
 }
 
 /** Strength of a blessing: rarity, then half as much again for every level. */
@@ -52,16 +54,18 @@ export function boonValue(pack: Pack, id: BoonId): number {
 export function derive(pack: Pack): Stats {
   const relic = (id: RelicId) => pack.relics.get(id) ?? 0;
   const talent = (id: keyof Profile['talents']) => pack.talents[id] ?? 0;
-  const might = 1 + relic('whetstone') * 0.12 + relic('giantring') * 0.22 + talent('edge') * 0.05 + pack.fed;
+  const might =
+    1 + relic('whetstone') * 0.18 + relic('giantring') * 0.3 + relic('thread') * 0.04 * pack.boons.size + talent('edge') * 0.05 + pack.fed;
   return {
     might: pack.hero.might * might,
-    crit: Math.min(0.75, pack.hero.crit + relic('paw') * 0.07),
+    crit: Math.min(0.75, pack.hero.crit + relic('paw') * 0.1),
     reach: 62 * (1 + relic('lodestone') * 0.45),
-    fill: 1 + relic('coil') * 0.18 + boonValue(pack, 'ram-bounty'),
-    save: 9 + relic('feather') * 3 + talent('grace') * 1.5,
+    // Two more balls are worth waiting for.
+    fill: (pack.hero.id === 'lampwright' ? 0.75 : 1) + relic('coil') * 0.25 + boonValue(pack, 'ram-bounty'),
+    save: 7 + relic('feather') * 3 + talent('grace') * 1.5,
     // Slowness stacks ever more weakly, so that nothing ever stands still.
-    slow: 0.91 ** relic('hourglass') * (1 - Math.min(0.5, boonValue(pack, 'owl-bounty'))),
-    gold: 1 + relic('luckycoin') * 0.3,
+    slow: 0.88 ** relic('hourglass') * (1 - Math.min(0.5, boonValue(pack, 'owl-bounty'))),
+    gold: 1 + relic('luckycoin') * 0.4,
     comboTime: 3.4 + relic('oil'),
     comboMight: relic('crown') * 0.02,
     ball: BALL_RADIUS * Math.min(1.14, 1 + relic('giantring') * 0.07),
@@ -69,5 +73,6 @@ export function derive(pack: Pack): Stats {
     tilt: 1 - talent('steady') * 0.2,
     price: 1 - talent('haggle') * 0.12,
     luck: talent('favour') * 0.12,
+    choices: Math.min(1, relic('die')),
   };
 }

@@ -1,4 +1,4 @@
-//! The three tables: rock, masonry, floor and rails, built on the very lines the ball runs along.
+//! The tables: rock, masonry, floor and rails, built on the very lines the ball runs along.
 use crate::decor;
 use crate::math::*;
 use crate::paint::*;
@@ -28,6 +28,12 @@ pub struct Spinner {
 #[derive(Deserialize, Clone)]
 pub struct Shell {
     pub id: String,
+    pub place: String,
+    /// How much wider and taller than the smallest table.
+    pub dx: f32,
+    pub dy: f32,
+    pub seal: (f32, f32),
+    pub gates: Vec<(f32, f32)>,
     pub bounds: Vec<(f32, f32)>,
     pub walls: Vec<Wall>,
     pub rail: Vec<(f32, f32, f32)>,
@@ -39,13 +45,20 @@ pub struct Shell {
 #[serde(rename_all = "camelCase")]
 pub struct Tables {
     pub shells: Vec<Shell>,
-    pub gates: Vec<(f32, f32)>,
     pub gate_width: f32,
 }
 
-/// The whole table in picture units: left, top, right, bottom.
-pub const FRAME: [f32; 4] = [-28., -60., 668., 966.];
 pub const TILT: f32 = 35.;
+
+impl Shell {
+    /// The whole table in picture units: left, top, right, bottom.
+    pub fn frame(&self) -> [f32; 4] {
+        [-28., -60., 668. + self.dx, 966. + (self.dy * TILT.to_radians().cos()).round()]
+    }
+    fn middle(&self) -> f32 {
+        298. + self.dx / 2.
+    }
+}
 
 /// What a place is made of.
 pub struct Theme {
@@ -106,6 +119,40 @@ pub fn theme(id: &str) -> Theme {
             pit: (0xff6a1c, 1.7),
             lamp: 0xff9a3c,
         },
+        "library" => Theme {
+            rock: stone(0x1e2234, 0x434864, 0x8286a4),
+            cover: cloth(0x24223a, 0x504a68, 0x8c84a0),
+            brick: stone(0x2a2438, 0x5c5070, 0x9c90b0),
+            trim: wood(0x3c2018, 0x84502c, 0xd09a5c),
+            flag: wood(0x2a1a1c, 0x5c3c34, 0x94684c).size(9.),
+            joint: wood(0x140c10, 0x2a1a1c, 0x44302c),
+            inlay: brass,
+            guide: wood(0x361a14, 0x7c4630, 0xc88a58),
+            plinth: wood(0x2c1822, 0x5e3a44, 0xa07870),
+            band: cloth(0x1c1a54, 0x4440a4, 0x9c98f0),
+            timber: wood(0x2e1c18, 0x68442e, 0xac7e50),
+            iron,
+            mood: Mood { key: v(1., 0.88, 0.76), sky: v(0.24, 0.26, 0.46), bounce: v(0.2, 0.14, 0.24) },
+            pit: (0x9a78ff, 1.2),
+            lamp: 0xffc060,
+        },
+        "garden" => Theme {
+            rock: stone(0x241f3c, 0x4c4870, 0x9088b0),
+            cover: moss(0x142c34, 0x2c5c58, 0x78b090),
+            brick: stone(0x4a4668, 0x8c86ac, 0xd0c8e0),
+            trim: stone(0x6c6688, 0xb4aecc, 0xf4eefc),
+            flag: stone(0x3c3a58, 0x645f84, 0x9890b4).size(30.).wear(0.3),
+            joint: moss(0x14282c, 0x2a4c48, 0x588c74),
+            inlay: metal(0x4a2c40, 0xb07894, 0xffd0dc),
+            guide: wood(0x2c2438, 0x645478, 0xb4a0c4),
+            plinth: stone(0x504a6c, 0x9890b4, 0xe4dcf4),
+            band: cloth(0x561438, 0xb03468, 0xf890b4),
+            timber: wood(0x261c2c, 0x5a4658, 0x9c8494),
+            iron,
+            mood: Mood { key: v(0.86, 0.88, 1.12), sky: v(0.3, 0.26, 0.5), bounce: v(0.26, 0.14, 0.26) },
+            pit: (0xff78c8, 1.2),
+            lamp: 0xffd890,
+        },
         _ => Theme {
             rock: stone(0x2c3a54, 0x5d728e, 0xa4b8c8),
             cover: Mat { grain: Grain::Cloth, ..moss(0x8aa4cc, 0xccdcee, 0xf8fcff) },
@@ -132,8 +179,9 @@ pub struct Chart {
 }
 
 const STEP: f32 = 1.;
-const COLUMNS: usize = 744;
-const ROWS: usize = 1320;
+/// Room for the widest and the tallest table there is.
+const COLUMNS: usize = 744 + 240;
+const ROWS: usize = 1320 + 340;
 const X0: f32 = -50.;
 const Y0: f32 = -60.;
 
@@ -164,7 +212,7 @@ impl Chart {
     }
 }
 
-const EVERYWHERE: V3 = v(320., 560., 30.);
+const EVERYWHERE: V3 = v(420., 700., 30.);
 
 /// A tube along a chain of points, lying at one height.
 fn fence(w: &Wall, z0: f32, z1: f32, round: f32) -> Shape {
@@ -194,32 +242,47 @@ fn fence(w: &Wall, z0: f32, z1: f32, round: f32) -> Shape {
     })
 }
 
-fn floor(m: &mut Model, theme: &Theme, line: &Arc<Chart>, id: &str) {
+fn floor(m: &mut Model, theme: &Theme, line: &Arc<Chart>, shell: &Shell) {
+    let id = shell.place.as_str();
+    let (mid, dx, dy) = (shell.middle(), shell.dx, shell.dy);
+    let (seal_x, seal_y) = (shell.seal.0, shell.seal.1 + 2.);
+    let planks = id == "library";
     let l = line.clone();
     // Flagstones, a hollow at the drain, and a rim that rises softly to the walls.
     let relief = move |x: f32, y: f32| {
         let warp = (noise(v(x / 40., y / 40., 3.)) - 0.5) * 0.5;
-        let (edge, who) = cells(x / 58. + warp, y / 46. + warp, 0.62);
+        // Boards laid in herringbone in the library, broken flags everywhere else.
+        let (edge, who) = if planks {
+            let (u, w) = ((x + y) / 26., (x - y) / 26.);
+            let odd = ((u / 4.).floor() + (w / 4.).floor()) as i32 & 1 == 1;
+            let (a, b) = if odd { (u, w) } else { (w, u) };
+            let across = (a.fract() + 1.).fract();
+            let along = ((b / 4.).fract() + 1.).fract() * 4.;
+            let near = across.min(1. - across).min(along.min(4. - along));
+            (near * 0.6, hash(a.floor() as i32, (b / 4.).floor() as i32, 9))
+        } else {
+            cells(x / 58. + warp, y / 46. + warp, 0.62)
+        };
         let stone = smoothstep(0.004, 0.055, edge);
         let worn = fbm(v(x / 9., y / 9., 1.), 2) * 0.7;
-        let pit = smoothstep(1092., 1118., y) * smoothstep(182., 196., x) * smoothstep(414., 400., x);
+        let pit = smoothstep(1092. + dy, 1118. + dy, y) * smoothstep(mid - 116., mid - 102., x) * smoothstep(mid + 116., mid + 102., x);
         let banked = smoothstep(-9., 0., l.d(x, y)) * 2.5;
         (stone * (1.6 + who * 0.9 - worn) - 2.6 + banked - pit * 70., stone, pit)
     };
     let ground = relief.clone();
     let ground = Chart::new(move |x, y| ground(x, y).0);
-    let shape = custom(EVERYWHERE, 720., move |p| {
+    let shape = custom(EVERYWHERE, 980., move |p| {
         if p.z > 6. {
             return p.z - 5.;
         }
-        (p.z - ground.d(p.x, p.y)) * if p.y > 1080. { 0.3 } else { 0.62 }
+        (p.z - ground.d(p.x, p.y)) * if p.y > 1080. + dy { 0.3 } else { 0.62 }
     });
     let (flag, joint, inlay, plank) = (theme.flag, theme.joint, theme.inlay, theme.timber);
     let (l, cover) = (line.clone(), theme.cover);
     let mossy = id == "moss";
     let glow = Mat { glow: 0., ..plain(0x07060a) };
     m.picked(shape, flag, move |p, _| {
-        if p.x > 584. && p.y > 215. {
+        if p.x > 584. + dx && p.y > 215. {
             return plank;
         }
         let (_, stone, pit) = relief(p.x, p.y);
@@ -235,7 +298,7 @@ fn floor(m: &mut Model, theme: &Theme, line: &Arc<Chart>, id: &str) {
             return cover.shade(tone);
         }
         // The old seal in the middle, worn away where feet have passed.
-        let (dx, dy) = (p.x - 298., p.y - 610.);
+        let (dx, dy) = (p.x - seal_x, p.y - seal_y);
         let far = (dx * dx + dy * dy).sqrt();
         let turn = dy.atan2(dx);
         let ray = (turn * 4.).cos().abs();
@@ -250,14 +313,14 @@ fn floor(m: &mut Model, theme: &Theme, line: &Arc<Chart>, id: &str) {
     });
 }
 
-fn mountain(m: &mut Model, theme: &Theme, line: &Arc<Chart>) {
+fn mountain(m: &mut Model, theme: &Theme, line: &Arc<Chart>, mid: f32) {
     let l = line.clone();
     let height = |x: f32, y: f32| {
-        let top = smoothstep(170., 60., y) * 40. + smoothstep(76., 52., y) * 16. + smoothstep(120., 172., (x - 298.).abs()) * smoothstep(96., 70., y) * 14.;
+        let top = smoothstep(170., 60., y) * 40. + smoothstep(76., 52., y) * 16. + smoothstep(120., 172., (x - mid).abs()) * smoothstep(96., 70., y) * 14.;
         38. + top + (fbm(v(x / 34., y / 34., 2.), 3) - 0.5) * 34.
     };
     let height = Chart::new(height);
-    let shape = custom(EVERYWHERE, 720., move |p| {
+    let shape = custom(EVERYWHERE, 980., move |p| {
         let gap = -l.d(p.x, p.y);
         if gap > 12. {
             return gap - 8.;
@@ -281,15 +344,16 @@ fn mountain(m: &mut Model, theme: &Theme, line: &Arc<Chart>) {
 
 /// The back wall with its three doorways.
 fn masonry(m: &mut Model, theme: &Theme, gates: &[(f32, f32)], half: f32) {
-    let mut wall = custom(v(298., 60., 46.), 190., move |p| {
+    let mid = gates[1].0;
+    let mut wall = custom(v(mid, 60., 46.), 190., move |p| {
         let row = (p.z / 13.).floor();
         let shift = if row as i32 % 2 == 0 { 0. } else { 13. };
-        let bx = ((p.x + shift) / 26.).fract() - 0.5;
+        let bx = ((p.x - mid + 1300. + shift) / 26.).fract() - 0.5;
         let bz = (p.z / 13.).fract() - 0.5;
         let brick = hash(((p.x + shift) / 26.).floor() as i32, row as i32, 3);
         let groove = smoothstep(0.42, 0.5, bz.abs()).max(smoothstep(0.455, 0.5, bx.abs()));
         let dent = groove * 1.6 + brick * 1.3 + fbm(p / 7., 2) * 1.2;
-        let d = v((p.x - 298.).abs() - 166., (p.y - 68.).abs() - 12. + dent, (p.z - 46.).abs() - 46. + groove * 0.6);
+        let d = v((p.x - mid).abs() - 166., (p.y - 68.).abs() - 12. + dent, (p.z - 46.).abs() - 46. + groove * 0.6);
         d.x.max(d.y).max(d.z) * 0.6
     });
     for &(x, y) in gates {
@@ -313,7 +377,7 @@ fn masonry(m: &mut Model, theme: &Theme, gates: &[(f32, f32)], half: f32) {
     m.add(wall, theme.brick);
     // Coping along the top.
     for i in 0..13 {
-        let x = 148. + i as f32 * 25.;
+        let x = mid - 150. + i as f32 * 25.;
         let h = hash(i, 5, 5);
         m.add(block(v(x, 70., 93. + h * 2.), v(12., 13., 5.), 2.).rough(0.8, 6.), theme.trim);
     }
@@ -446,25 +510,26 @@ pub fn track(shell: &Shell, theme: &Theme) -> Model {
 }
 
 pub fn build(shell: &Shell, tables: &Tables) -> (Model, Theme) {
-    let theme = theme(&shell.id);
+    let theme = theme(&shell.place);
     let line = Arc::new(Chart::new(|x, y| polygon(&shell.bounds, x, y)));
     let mut m = Model::new();
-    floor(&mut m, &theme, &line, &shell.id);
-    mountain(&mut m, &theme, &line);
-    masonry(&mut m, &theme, &tables.gates, tables.gate_width / 2.);
+    let (mid, dy) = (shell.middle(), shell.dy);
+    floor(&mut m, &theme, &line, shell);
+    mountain(&mut m, &theme, &line, mid);
+    masonry(&mut m, &theme, &shell.gates, tables.gate_width / 2.);
     walls(&mut m, shell, &theme);
     for p in track(shell, &theme).parts {
         m.ghost(p.shape, p.mat);
     }
-    m.lamp(v(298., 1150., -20.), theme.pit.0, theme.pit.1 * 2.2, 150.);
+    m.lamp(v(mid, 1150. + dy, -20.), theme.pit.0, theme.pit.1 * 2.2, 150.);
     // Light falls out of the doorways and onto the flippers.
-    for &(x, y) in &tables.gates {
+    for &(x, y) in &shell.gates {
         m.lamp(v(x, y + 26., 40.), theme.lamp, 0.7, 120.);
     }
-    for x in [150., 446.] {
-        m.lamp(v(x, 930., 60.), theme.lamp, 0.75, 190.);
+    for x in [mid - 148., mid + 148.] {
+        m.lamp(v(x, 930. + dy, 60.), theme.lamp, 0.75, 190.);
     }
-    m.lamp(v(298., 600., 120.), theme.lamp, 0.45, 300.);
-    decor::dress(&mut m, &shell.id, &theme);
+    m.lamp(v(mid, shell.seal.1, 120.), theme.lamp, 0.45, 300.);
+    decor::dress(&mut m, shell, &theme);
     (m, theme)
 }

@@ -237,7 +237,7 @@ pub fn render(model: &Model, view: View) -> Picture {
     let n = view.samples as usize;
     let (w, h) = (((x1 - x0) * view.scale).round() as usize, ((y1 - y0) * view.scale).round() as usize);
     let (sin, cos) = view.tilt.to_radians().sin_cos();
-    let top = model.parts.iter().map(|p| p.shape.c.z + p.shape.r).fold(1., f32::max).min(190.);
+    let top = model.parts.iter().map(|p| p.shape.c.z + p.shape.r).fold(1., f32::max).min(if view.tilt > 80. { 600. } else { 190. });
     let low = model.parts.iter().map(|p| p.shape.c.z - p.shape.r).fold(0., f32::min).max(-60.);
     let tracer = Tracer {
         seen: Index::new(model, false),

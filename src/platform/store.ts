@@ -1,7 +1,9 @@
 import { newProfile, PROFILE_VERSION, type Profile } from '../game/profile.ts';
+import type { Saved } from '../game/run.ts';
 
 const PROFILE = 'clatterdeep-profile';
 const SETTINGS = 'clatterdeep-settings';
+const CLIMB = 'clatterdeep-climb';
 
 export type Action = 'left' | 'right' | 'use' | 'nudge' | 'nudgeLeft' | 'nudgeRight' | 'pause';
 
@@ -10,6 +12,14 @@ export interface Settings {
   music: number;
   shaking: boolean;
   numbers: boolean;
+  /** Softer light, for eyes that need it. */
+  calm: boolean;
+  /** Launches by itself after a moment. */
+  launches: boolean;
+  /** More room for error in every rhythm. */
+  ease: boolean;
+  /** Whether the scenery beside the table moves. Switched off by itself where it costs too much. */
+  scenery: boolean;
   keys: Record<Action, string[]>;
 }
 
@@ -28,6 +38,10 @@ const newSettings = (): Settings => ({
   music: 0.55,
   shaking: !matchMedia('(prefers-reduced-motion: reduce)').matches,
   numbers: true,
+  calm: matchMedia('(prefers-reduced-motion: reduce)').matches,
+  launches: false,
+  ease: false,
+  scenery: true,
   keys: structuredClone(DEFAULT_KEYS),
 });
 
@@ -54,6 +68,7 @@ export function loadProfile(): Profile {
   const profile = { ...newProfile(), ...saved, version: PROFILE_VERSION };
   if (!Number.isFinite(profile.embers)) profile.embers = 0;
   if (!profile.heroes.includes(profile.hero)) profile.hero = 'warden';
+  if (!Array.isArray(profile.secrets)) profile.secrets = [];
   return profile;
 }
 export const saveProfile = (profile: Profile): void => write(PROFILE, profile);
@@ -63,3 +78,17 @@ export function loadSettings(): Settings {
   return { ...newSettings(), ...saved, keys: { ...structuredClone(DEFAULT_KEYS), ...saved?.keys } };
 }
 export const saveSettings = (settings: Settings): void => write(SETTINGS, settings);
+
+/** A climb is written down at the start of every chamber, so that a closed window costs one chamber at most. */
+export function loadClimb(): Saved | null {
+  const saved = read(CLIMB) as unknown as Saved | null;
+  return saved?.version === 1 && Array.isArray(saved.counts?.route) ? saved : null;
+}
+export const saveClimb = (climb: Saved): void => write(CLIMB, climb);
+export function forgetClimb(): void {
+  try {
+    localStorage.removeItem(CLIMB);
+  } catch {
+    // Nothing was written then either.
+  }
+}

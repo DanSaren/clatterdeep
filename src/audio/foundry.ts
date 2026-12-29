@@ -1,5 +1,5 @@
-/** Makes every sound from numbers, once, into short buffers. Playing them later costs next to nothing. */
-const RATE = 32000;
+/** Makes every sound from numbers, once. Playing them later costs next to nothing. */
+export const RATE = 32000;
 
 type Wave = (t: number, i: number) => number;
 
@@ -49,12 +49,28 @@ const recipes = () => {
   const knock = slide(330, 130, 60);
   const growl = slide(52, 74, 1.4);
   const howl = slide(420, 110, 2.2);
+  const drumLow = slide(190, 92, 26);
+  const drumHigh = slide(330, 176, 30);
+  const drumBoth = slide(150, 58, 16);
   return {
     flip: [0.12, (t) => knock(t) * fade(t, 42) * 0.9 + bright() * fade(t, 190) * 0.5 + dull() * fade(t, 60)],
     flop: [0.09, (t) => dull() * fade(t, 70) * 1.2 + sine(110, t) * fade(t, 60) * 0.3],
     bumperMoss: [0.34, (t) => sine(210 + 190 * fade(t, 16), t) * fade(t, 11) * 0.8 + mid() * fade(t, 90) * 0.4],
     bumperForge: [0.5, (t) => ring(392, t, 9) * 0.8 + mid() * fade(t, 80) * 0.5],
     bumperFrost: [0.6, (t) => ring(880, t, 8, [1, 2.4, 4.1]) * 0.6 + bright() * fade(t, 130) * 0.25],
+    bumperLibrary: [0.45, (t) => ring(523, t, 10, [1, 2.02, 3.1]) * 0.55 + sine(170 + 120 * fade(t, 20), t) * fade(t, 16) * 0.6],
+    bumperGarden: [0.5, (t) => ring(698, t, 9, [1, 1.5, 2.98]) * 0.5 + sine(250 + 200 * fade(t, 14), t) * fade(t, 13) * 0.45],
+    drumLow: [0.5, (t) => drumLow(t) * fade(t, 9) * 1.1 + mid() * fade(t, 70) * 0.6],
+    drumHigh: [0.42, (t) => drumHigh(t) * fade(t, 11) * 1.05 + bright() * fade(t, 90) * 0.45],
+    drumBoth: [0.7, (t) => (drumBoth(t) + sine(66, t) * 0.5) * fade(t, 7) + mid() * fade(t, 40) * 0.7],
+    answer: [0.6, (t) => ring(523, t, 7, [1, 2, 3.01, 4.2]) * 0.62 + bright() * fade(t, 150) * 0.3],
+    glory: [
+      2.6,
+      (t) =>
+        notes([0, 7, 12, 16, 19, 24, 28], 0.07, chime)(t, 0) * 0.8 +
+        boom(t) * fade(t, 5) * 0.5 +
+        sine(131, t) * Math.min(1, t * 6) * fade(t, 1.6) * 0.25,
+    ],
     sling: [0.13, (t) => sine(170 + 260 * fade(t, 40), t) * fade(t, 26) * 0.7 + bright() * fade(t, 110) * 0.4],
     hit: [0.2, (t) => thump(t) * fade(t, 20) * 0.95 + mid() * fade(t, 48) * 0.6],
     crit: [0.42, (t) => boom(t) * fade(t, 9) + bright() * fade(t, 34) * 0.55 + ring(1240, t, 12) * 0.25],
@@ -155,15 +171,16 @@ function string(f: number, keep: number): Wave {
   };
 }
 
-export function forge(context: BaseAudioContext): Record<SoundName, AudioBuffer> {
-  const out: Partial<Record<SoundName, AudioBuffer>> = {};
+export function forge(): Record<SoundName, Float32Array> {
+  const out: Partial<Record<SoundName, Float32Array>> = {};
   for (const [name, [length, wave]] of Object.entries(recipes()) as [SoundName, [number, Wave]][]) {
-    const buffer = context.createBuffer(1, Math.round(length * RATE), RATE);
-    const data = buffer.getChannelData(0);
+    const data = new Float32Array(Math.round(length * RATE));
     const tail = 0.012 * RATE;
+    // Nothing in the world begins in no time at all: without a rise every knock is a click as well.
+    const rise = 0.0016 * RATE;
     // `t` must only ever move forward: slides and strings remember where they were.
-    for (let i = 0; i < data.length; i++) data[i] = Math.tanh(wave(i / RATE, i)) * Math.min(1, (data.length - i) / tail);
-    out[name] = buffer;
+    for (let i = 0; i < data.length; i++) data[i] = Math.tanh(wave(i / RATE, i)) * Math.min(1, (i + 1) / rise, (data.length - i) / tail);
+    out[name] = data;
   }
-  return out as Record<SoundName, AudioBuffer>;
+  return out as Record<SoundName, Float32Array>;
 }

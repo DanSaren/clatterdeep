@@ -1,6 +1,7 @@
 import { FOES } from '../game/content/foes.ts';
-import { SHELLS, type ShellId } from '../game/tables/shells.ts';
-import { brighten, gradeTable, silhouette } from './grade.ts';
+import type { PlaceId, Shell } from '../game/tables/shape.ts';
+import { SHELLS, type TableId } from '../game/tables/shells.ts';
+import { brighten, gradeTable, silhouette, turnHue } from './grade.ts';
 import { COS, px, py, SIN } from './view.ts';
 
 const urls = import.meta.glob<string>('../assets/*.webp', { eager: true, query: '?url', import: 'default' });
@@ -82,6 +83,7 @@ export class Sheet {
   readonly scale: number;
   private readonly frames: Record<string, Frame> = {};
   private readonly copies: Partial<Record<Tint, HTMLCanvasElement>>;
+  private readonly coats = new Map<string, HTMLCanvasElement>();
 
   constructor(name: string, image: HTMLImageElement, scale: number, edge?: Edge) {
     this.scale = scale;
@@ -151,12 +153,29 @@ export class Sheet {
     return copy;
   }
 
+  /** One body in other colours, painted when it is first needed. Its sprites keep their places. */
+  coat(body: string, hue: number): string {
+    const key = `${body}|${hue}`;
+    if (this.coats.has(key)) return key;
+    const plain = this.copies.plain as HTMLCanvasElement;
+    const [canvas, ctx] = surface(plain.width, plain.height);
+    const from = plain.getContext('2d') as CanvasRenderingContext2D;
+    for (const [name, f] of Object.entries(this.frames)) {
+      if (!name.startsWith(`${body}-`)) continue;
+      const image = from.getImageData(f.x, f.y, f.w, f.h);
+      turnHue(image.data, hue);
+      ctx.putImageData(image, f.x, f.y);
+    }
+    this.coats.set(key, canvas);
+    return key;
+  }
+
   /** Draws a sprite with its foot at a point of the picture, in units. */
-  draw(ctx: CanvasRenderingContext2D, name: string, x: number, y: number, sx = 1, sy = sx, tint: Tint = 'plain'): void {
+  draw(ctx: CanvasRenderingContext2D, name: string, x: number, y: number, sx = 1, sy = sx, tint: Tint = 'plain', coat = ''): void {
     const f = this.frames[name];
     if (!f) return;
     const { scale } = this;
-    const image = this.copy(tint);
+    const image = (tint === 'plain' && this.coats.get(coat)) || this.copy(tint);
     if (sx === 1 && sy === 1) {
       // Whole pixels: a plain copy, as sharp as it was painted.
       ctx.drawImage(image, f.x, f.y, f.w, f.h, Math.round((x + f.ox) * scale), Math.round((y + f.oy) * scale), f.w, f.h);
@@ -166,7 +185,7 @@ export class Sheet {
 
 /** What lies flat in the floor, or is part of a wall, needs no outline. */
 const FLAT = /^(arrow|door|crack|plunger|rune-2)/;
-const CREATURE = new RegExp(`^(${Object.keys(FOES).join('|')})-`);
+const CREATURE = new RegExp(`^(${Object.keys(FOES).join('|')}|critter)-`);
 const LOCAL: Edge = { ink: (id) => !FLAT.test(id), rim: (id) => CREATURE.test(id), light: '#ffe9c4' };
 const THINGS: Edge = { ink: (id) => !FLAT.test(id), rim: () => false, light: '#ffffff' };
 
@@ -189,7 +208,8 @@ function readDepth(image: HTMLImageElement): Depth {
 
 /** Everything needed to show one place at one size. */
 export interface PlaceArt {
-  readonly id: ShellId;
+  readonly id: TableId;
+  readonly place: PlaceId;
   readonly scale: number;
   readonly table: HTMLCanvasElement;
   readonly rail: HTMLCanvasElement;
@@ -211,8 +231,8 @@ export interface Cutout {
 }
 
 /** Lifts the shrine and the mouth of the track out of the finished picture, by their height. */
-function cutouts(id: ShellId, table: HTMLCanvasElement, depth: Depth, scale: number): Cutout[] {
-  return SHELLS[id].walls
+function cutouts(shell: Shell, table: HTMLCanvasElement, depth: Depth, scale: number): Cutout[] {
+  return shell.walls
     .filter((wall) => wall.role)
     .map((wall) => {
       const xs = wall.points.map((p) => p[0]);
@@ -237,27 +257,63 @@ function cutouts(id: ShellId, table: HTMLCanvasElement, depth: Depth, scale: num
     });
 }
 
-const depths = new Map<ShellId, Depth>();
+const depths = new Map<TableId, Depth>();
 export const NIGHT = '#0b0a0f';
 
-export async function loadPlace(id: ShellId, scale: number): Promise<PlaceArt> {
-  const [table, rail, local, things, near] = await Promise.all([`table-${id}`, `rail-${id}`, id, 'things', `near-${id}`].map(picture));
-  const depth = depths.get(id) ?? readDepth(near as HTMLImageElement);
+/** Sprites at the size of the screen; a place keeps its own as long as the size stays. */
+const sheets = new Map<string, Sheet>();
+async function sheet(name: string, scale: number, edge: Edge): Promise<Sheet> {
+  const key = `${name}@${scale}`;
+  const found = sheets.get(key);
+  if (found) return found;
+  const made = new Sheet(name, await picture(name), scale, edge);
+  for (const [old, x] of sheets) if (x.scale !== scale || (sheets.size > 3 && !old.startsWith('things'))) sheets.delete(old);
+  sheets.set(key, made);
+  return made;
+}
+
+/** The last few tables stay ready: a place goes back and forth between two. */
+const ready = new Map<string, Promise<PlaceArt>>();
+export function loadTable(id: TableId, scale: number): Promise<PlaceArt> {
+  const key = `${id}@${scale}`;
+  let found = ready.get(key);
+  if (!found) {
+    found = paintTable(id, scale);
+    found.catch(() => ready.delete(key));
+  }
+  ready.delete(key);
+  ready.set(key, found);
+  for (const old of ready.keys()) if (ready.size > 3) ready.delete(old);
+  return found;
+}
+
+async function paintTable(id: TableId, scale: number): Promise<PlaceArt> {
+  const shell: Shell = SHELLS[id];
+  const { place } = shell;
+  const [table, rail, near, local, things] = await Promise.all([
+    picture(`table-${id}`),
+    picture(`rail-${id}`),
+    picture(`near-${id}`),
+    sheet(place, scale, LOCAL),
+    sheet('things', scale, THINGS),
+  ]);
+  const depth = depths.get(id) ?? readDepth(near);
   depths.set(id, depth);
-  const base = fit(table as HTMLImageElement, scale);
-  gradeTable(id, base, depth, scale);
+  const base = fit(table, scale);
+  gradeTable(shell, base, depth, scale);
   shadeEdges(base);
   const [small, ctx] = surface(44, 64);
   ctx.drawImage(base, 0, 0, small.width, small.height);
   return {
     id,
+    place,
     scale,
     table: base,
-    rail: fit(rail as HTMLImageElement, scale),
-    local: new Sheet(id, local as HTMLImageElement, scale, LOCAL),
-    things: new Sheet('things', things as HTMLImageElement, scale, THINGS),
+    rail: fit(rail, scale),
+    local,
+    things,
     depth,
-    cutouts: cutouts(id, base, depth, scale),
+    cutouts: cutouts(shell, base, depth, scale),
     floor: { width: small.width, height: small.height, data: ctx.getImageData(0, 0, small.width, small.height).data },
   };
 }

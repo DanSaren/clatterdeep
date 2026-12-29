@@ -1,7 +1,63 @@
 import type { Point } from '../../core/vec.ts';
 
-/** The table lies on a slope: x to the right, y towards the player, z up from the wood. */
-export const TABLE = { width: 640, height: 1180, top: 80, left: 24, right: 572, centre: 298 } as const;
+/**
+ * The table lies on a slope: x to the right, y towards the player, z up from the wood.
+ * Every table has the same head, the same bats and the same lane; what lies between may be wider or taller.
+ */
+export interface Size {
+  /** How much wider and taller than the smallest table. */
+  readonly dx: number;
+  readonly dy: number;
+  readonly width: number;
+  readonly height: number;
+  readonly top: number;
+  readonly left: number;
+  readonly right: number;
+  readonly centre: number;
+  /** The lane of the plunger: its wall, its inner edge, its middle, and where a ball waits. */
+  readonly wall: number;
+  readonly lane: number;
+  readonly launch: Point;
+  /** Where foes strike from, where the bats meet a blow, where a wall of light stands, and the end. */
+  readonly hearth: number;
+  readonly line: number;
+  readonly bar: number;
+  readonly drain: number;
+  /** The seal in the floor. */
+  readonly seal: Point;
+  readonly gates: readonly Point[];
+}
+
+/** Rubber and rails run down to the bats at this slope, however wide the table. */
+export const SLOPE = 60 / 117;
+
+export function sized(dx = 0, dy = 0): Size {
+  const centre = 298 + dx / 2;
+  return {
+    dx,
+    dy,
+    width: 640 + dx,
+    height: 1180 + dy,
+    top: 80,
+    left: 24,
+    right: 572 + dx,
+    centre,
+    wall: 578 + dx,
+    lane: 584 + dx,
+    launch: [600 + dx, 1096 + dy],
+    hearth: 800 + dy,
+    line: 1004 + dy,
+    bar: 1092 + dy,
+    drain: 1150 + dy,
+    seal: [centre, 608 + dy * 0.62],
+    gates: [
+      [centre - 108, 80],
+      [centre, 80],
+      [centre + 108, 80],
+    ],
+  };
+}
+
 export const BALL_RADIUS = 14;
 
 export type WallKind = 'guide' | 'rubber' | 'stone' | 'post' | 'lane';
@@ -36,8 +92,14 @@ export interface RailSpec {
   readonly path: readonly (readonly [x: number, y: number, z: number])[];
 }
 
+export type PlaceId = 'moss' | 'library' | 'garden' | 'forge' | 'frost';
+
 export interface Shell {
   readonly id: string;
+  readonly place: PlaceId;
+  readonly size: Size;
+  /** What stands on this table whatever else is laid out. */
+  readonly extras: readonly Prop[];
   /** Everything outside this line is mountain. */
   readonly bounds: readonly Point[];
   readonly walls: readonly Wall[];
@@ -49,11 +111,6 @@ export interface Shell {
   readonly burrows: readonly Point[];
 }
 
-export const GATES: readonly Point[] = [
-  [190, 80],
-  [298, 80],
-  [406, 80],
-];
 export const GATE_WIDTH = 60;
 
 export type PropKind = 'bumper' | 'rune' | 'torch' | 'chest' | 'crack';

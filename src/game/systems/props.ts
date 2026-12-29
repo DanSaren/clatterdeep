@@ -1,5 +1,5 @@
 import type { Ball } from '../../physics/ball.ts';
-import { type Chamber, TICK } from '../chamber.ts';
+import { type Chamber, SORE, TICK } from '../chamber.ts';
 import type { PropState } from '../entities.ts';
 import { pickRelic } from '../offers.ts';
 import type { Prop, PropKind } from '../tables/shape.ts';
@@ -18,10 +18,11 @@ const BLOWS = 4;
 export const makeProps = (list: readonly Prop[], id: () => number): PropState[] =>
   list.map(({ kind, x, y }) => {
     const [r, bounce, kick] = BODY[kind];
-    return { id: id(), kind, x, y, r, bounce, kick, done: false, hits: 0, touched: 9, resets: 0, free: false, gone: false };
+    return { id: id(), kind, x, y, r, bounce, kick, done: false, hits: 0, touched: 9, resets: 0, woke: 0, free: false, gone: false };
   });
 
-export const chestPrice = (c: Chamber): number => Math.round((26 + c.climb.stage * 5) * c.climb.stats.price);
+export const chestPrice = (c: Chamber): number =>
+  Math.round(((26 + c.climb.stage * 5) * c.climb.stats.price) / (c.climb.relic('bottle') ? 2 : 1));
 
 /** Says whether the ball bounces off. */
 export function touchProp(c: Chamber, _ball: Ball, prop: PropState, _speed: number): boolean {
@@ -29,6 +30,7 @@ export function touchProp(c: Chamber, _ball: Ball, prop: PropState, _speed: numb
   prop.touched = 0;
   switch (prop.kind) {
     case 'bumper': {
+      if (c.phase === 'quiet' && ++c.knocks === 5) c.climb.wakeDoor();
       const times = c.climb.rng.chance(1 - 0.65 ** c.climb.relic('mirror')) ? 2 : 1;
       c.climb.bus.emit({ type: 'bumper', prop, ball: _ball });
       for (let i = 0; i < times; i++) {
@@ -58,6 +60,7 @@ export function touchProp(c: Chamber, _ball: Ball, prop: PropState, _speed: numb
 
 function wake(c: Chamber, prop: PropState): void {
   prop.done = true;
+  prop.woke = c.time;
   c.ring(80);
   c.climb.glow(4);
   const bank = c.props.filter((p) => p.kind === 'rune');
@@ -67,7 +70,13 @@ function wake(c: Chamber, prop: PropState): void {
   c.shard(prop.x, prop.y, 5, 1);
   c.climb.score(1000 * c.times);
   c.climb.glow(30);
-  if (c.climb.hurt > 0) c.drops.push(heart(prop.x, prop.y));
+  if (c.climb.hurt > SORE && !c.mended) {
+    c.mended = true;
+    c.drops.push(heart(prop.x, prop.y));
+  }
+  // Read from left to right, the way they were written.
+  const read = [...bank].sort((a, b) => a.woke - b.woke).every((p, i, all) => i === 0 || p.x > (all[i - 1] as PropState).x);
+  if (read) c.climb.reward('runes', prop.x + (prop.x < c.size.centre ? 70 : -70), prop.y + 60);
   throwOut(c, 'gold', prop.x, prop.y, 12 + c.climb.stage * 2);
   for (const p of bank) p.resets = 9;
 }
@@ -82,12 +91,11 @@ function kindle(c: Chamber, prop: PropState): void {
   if (!all) return;
   // All of them at once: the table gives up what it hid.
   for (const p of torches) p.resets = 0;
-  secret(c, 298, 560);
+  c.climb.reward('torches', c.size.seal[0], c.size.seal[1] - 48);
 }
 
 /** A chest rises out of the floor, and it asks for nothing. */
-function secret(c: Chamber, x: number, y: number): void {
-  c.climb.bus.emit({ type: 'secret' });
+export function coffer(c: Chamber, x: number, y: number): void {
   const [r, bounce, kick] = BODY.chest;
   const chest: PropState = {
     id: c.nextId(),
@@ -101,6 +109,7 @@ function secret(c: Chamber, x: number, y: number): void {
     hits: 0,
     touched: 9,
     resets: 0,
+    woke: 0,
     free: true,
     gone: false,
   };
@@ -130,12 +139,12 @@ function crack(c: Chamber, prop: PropState): void {
   remove(c, prop);
   const { rng } = c.climb;
   const luck = rng.next();
-  if (luck < 0.4) secret(c, prop.x, prop.y);
-  else if (luck < 0.7) {
-    c.climb.bus.emit({ type: 'secret' });
-    for (let i = 0; i < 3; i++) c.drops.push({ ...heart(prop.x, prop.y), vx: rng.range(-60, 60), vy: rng.range(-60, 60) });
+  if (luck < 0.4) c.climb.reward('crack', prop.x, prop.y);
+  else if (luck < 0.55) {
+    c.climb.secret('crack');
+    for (let i = 0; i < 2; i++) c.drops.push({ ...heart(prop.x, prop.y), vx: rng.range(-60, 60), vy: rng.range(-60, 60) });
   } else {
-    c.climb.bus.emit({ type: 'secret' });
+    c.climb.secret('crack');
     throwOut(c, 'gold', prop.x, prop.y, 40 + c.climb.stage * 5);
   }
 }

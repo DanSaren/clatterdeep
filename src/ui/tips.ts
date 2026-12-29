@@ -54,6 +54,18 @@ export class Tips {
         'parry',
         'A heavy blow is coming. Raise a flipper just as the wave reaches it, and it flies back. Hit hard before that, and it never comes.',
       );
+    else if (e.type === 'chant')
+      this.teach(
+        'chant',
+        e.foe
+          ? `Answer the beat: ${this.key('left')} for blue on the left, ${this.key('right')} for amber on the right, just as each light meets its ring.`
+          : 'Your own music now. Answer each light as it meets its ring.',
+      );
+    else if (e.type === 'call' && e.foe && !e.foe.kind.guardian)
+      this.teach('sing', 'She sings one note for each flipper. Answer on the side it rolls to.');
+    else if (e.type === 'drum') this.teach('drum', 'In time! Keep flipping left and right with the glow, wherever the ball is.');
+    else if (e.type === 'grab') this.teach('grab', 'Snapjaws catch the ball and spit it at your flippers. Be ready.');
+    else if (e.type === 'fly') this.teach('fly', 'A lanternfly! Catch it with the ball before it is across.');
     else if (e.type === 'peal') this.teach('peal', 'Hits in a row make the mountain ring. The longer the run, the more it fights for you.');
     else if (e.type === 'wound' && run.chamber.living.some((f) => f.state === 'strikes'))
       this.teach('hearth', 'Foes at the lantern line strike at your flippers. Raise one as the blow arrives to block it.');
@@ -69,7 +81,7 @@ export class Tips {
     if (this.left > 0) this.left -= dt;
     else if (this.queue.length) {
       setText(this.root, this.queue.shift() as string);
-      this.left = 6;
+      this.left = 6.5;
     }
     const launch = this.left <= 0 && this.waited > (run.stage === 0 ? 0.4 : 5);
     if (launch) setText(this.root, `Hold ${this.key('use')}, then let go.`);

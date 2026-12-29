@@ -1,4 +1,4 @@
-import type { ShellId } from '../game/tables/shells.ts';
+import type { PlaceId } from '../game/tables/shape.ts';
 import type { SoundName } from './foundry.ts';
 
 /**
@@ -19,7 +19,7 @@ export interface Tune {
   readonly bell: string;
 }
 
-export const TUNES: Record<ShellId, Tune> = {
+export const TUNES: Record<PlaceId, Tune> = {
   // Six steps to a bar, like water dripping in a round.
   moss: {
     step: 0.225,
@@ -73,6 +73,60 @@ export const TUNES: Record<ShellId, Tune> = {
     shake: 'x o x o x o x o',
     metal: 'anvil',
     bell: '. . x . . . x .',
+  },
+  // Careful steps between the shelves, and a clock that has stopped caring.
+  library: {
+    step: 0.21,
+    lead: {
+      voice: 'pluck',
+      line: `G4 - Bb4 D5 C5 - Bb4 A4 | Bb4 - G4 - D4 - - - | Eb4 - G4 Bb4 A4 - G4 F4 | D4 - F4 - A4 - - - |
+             G4 - Bb4 D5 F5 - Eb5 D5 | C5 - A4 - F4 - - - | G4 A4 Bb4 C5 A4 - F#4 - | G4 - - - . . . . |
+             D5 - - Eb5 D5 - C5 Bb4 | C5 - - D5 C5 - Bb4 A4 | Bb4 - - C5 Bb4 - A4 G4 | A4 - F#4 - D4 - - - |
+             Eb5 - D5 - C5 - Bb4 - | D5 - C5 - Bb4 - A4 - | G4 - Bb4 - A4 - F#4 - | G4 - - - . . . .`,
+    },
+    second: {
+      voice: 'flute',
+      line: `. . . . . . . . | D4 - - - Bb4 - - - | . . . . . . . . | F4 - - - D4 - - - |
+             . . . . . . . . | A4 - - - C5 - - - | D4 - - - D4 - - - | Bb4 - - - D5 - - - |
+             G4 - - - - - - - | F4 - - - - - - - | Eb4 - - - - - - - | D4 - - - F#4 - - - |
+             G4 - - - Eb4 - - - | F4 - - - D4 - - - | Eb4 - - - D4 - - - | D4 - - - - - - -`,
+    },
+    bass: `G2 . D3 . G3 . D3 . | G2 . D3 . G3 . . . | C3 . G3 . C4 . G3 . | D3 . A3 . D3 . . . |
+           G2 . D3 . G3 . D3 . | F2 . C3 . F3 . C3 . | Eb3 . Bb3 . D3 . A3 . | G2 . D3 . G2 . . . |
+           G2 . D3 . G3 . D3 . | F2 . C3 . F3 . C3 . | Eb3 . Bb3 . Eb3 . Bb3 . | D3 . A3 . D3 . A3 . |
+           C3 . G3 . C4 . G3 . | Bb2 . F3 . Bb3 . F3 . | Eb3 . Bb3 . D3 . A3 . | G2 . D3 . G2 . . .`,
+    drum: 'x . . . o . . .',
+    tap: '. . x . . . x .',
+    shake: 'x . o . x . o o',
+    metal: 'tap',
+    bell: 'x . x . x . x .',
+  },
+  // A waltz for one, danced as if there were two.
+  garden: {
+    step: 0.2,
+    lead: {
+      voice: 'glass',
+      line: `C#5 - - E5 - C#5 | B4 - - A4 - - | F#4 - - A4 - B4 | C#5 - - - - - |
+             C#5 - - E5 - F#5 | E5 - - C#5 - - | B4 - C#5 B4 - G#4 | A4 - - - . . |
+             F#5 - - E5 - C#5 | D5 - - B4 - - | E5 - - D5 - B4 | C#5 - - A4 - - |
+             F#4 - G#4 A4 - B4 | C#5 - E5 D5 - C#5 | B4 - A4 G#4 - E4 | A4 - - - . .`,
+    },
+    second: {
+      voice: 'flute',
+      line: `. . . . . . | . . . E4 - - | . . . . . . | A4 - - G#4 - - |
+             . . . . . . | A4 - - - - - | G#4 - - E4 - - | E4 - - - - - |
+             A4 - - - - - | F#4 - - - - - | G#4 - - - - - | E4 - - - - - |
+             D4 - - - - - | E4 - - - - - | D4 - - E4 - - | C#4 - - - - -`,
+    },
+    bass: `A2 . E3 . E3 . | E2 . B2 . B2 . | D3 . A3 . A3 . | A2 . E3 . E3 . |
+           A2 . E3 . E3 . | F#2 . C#3 . C#3 . | E2 . B2 . B2 . | A2 . E3 . . . |
+           D3 . A3 . A3 . | B2 . F#3 . F#3 . | E3 . B3 . B3 . | A2 . E3 . E3 . |
+           D3 . A3 . A3 . | A2 . E3 . E3 . | E2 . B2 . B2 . | A2 . E3 . . .`,
+    drum: 'x . . . . .',
+    tap: '. . x . x .',
+    shake: 'x . o . o .',
+    metal: 'glass',
+    bell: '. . . . . .',
   },
   // Slow and high, with a bell far away.
   frost: {

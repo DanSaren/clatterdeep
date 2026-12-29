@@ -1,14 +1,16 @@
 import type { Body } from '../physics/world.ts';
 import type { BeastId } from './content/boons.ts';
 import type { Affix, FoeKind } from './content/foes.ts';
+import type { NamedId } from './content/named.ts';
 import type { RelicId } from './content/relics.ts';
 import type { Element } from './events.ts';
-import type { PropKind } from './tables/shape.ts';
+import type { PlaceId, PropKind } from './tables/shape.ts';
 
 export interface Foe extends Body {
   readonly id: number;
   readonly kind: FoeKind;
   readonly affix: Affix | null;
+  readonly named: NamedId | null;
   hp: number;
   readonly maxHp: number;
   guard: number;
@@ -32,6 +34,11 @@ export interface Foe extends Body {
   broodIn: number;
   roarAt: number;
   risen: boolean;
+  /** Which of its turns a guardian takes next; knocks taken, for those who count them. */
+  turn: number;
+  born: number;
+  /** When it last bit, or struck back. */
+  bitten: number;
   gone: boolean;
   /** Seconds since it was last hurt, for the picture. */
   hurt: number;
@@ -47,6 +54,8 @@ export interface PropState extends Body {
   touched: number;
   /** Seconds until it returns to what it was. */
   resets: number;
+  /** When a rune was struck. */
+  woke: number;
   /** A chest that asks no gold. */
   free: boolean;
   gone: boolean;
@@ -84,14 +93,22 @@ export interface Missile {
 
 /** A blow on its way down to the flippers. */
 export interface Blast {
-  readonly foe: Foe;
-  readonly x: number;
+  /** Nobody, when it is the hero's own music. */
+  readonly foe: Foe | null;
+  x: number;
   y: number;
   readonly from: number;
+  /** Where it starts across the table, and where it is going. */
+  readonly x0: number;
+  readonly x1: number;
   readonly speed: number;
   readonly halves: number;
   /** A guardian's reaches from wall to wall. */
   readonly wide: boolean;
+  /** The flipper that must answer: left, right, both, or any. */
+  readonly side: -1 | 1 | 2 | 0;
+  /** A note of a chant has less room for error. */
+  readonly tight: boolean;
   gone: boolean;
 }
 
@@ -111,13 +128,21 @@ export type Reward =
   | { kind: 'heart'; halves: number }
   | { kind: 'market' }
   | { kind: 'dread' }
-  | { kind: 'guardian' }
-  | { kind: 'onward' };
+  | { kind: 'hidden' }
+  | { kind: 'guardian'; to: PlaceId };
 
 export interface Gate {
   readonly x: number;
   readonly y: number;
   readonly reward: Reward;
+}
+
+/** Something golden that crosses a chamber once. */
+export interface Lanternfly {
+  x: number;
+  y: number;
+  t: number;
+  gone: boolean;
 }
 
 export type Found = RelicId;

@@ -6,6 +6,11 @@ export class Rng {
     this.state = seed >>> 0;
   }
 
+  /** Where it stands: a generator begun with this number goes on from here. */
+  get mark(): number {
+    return this.state;
+  }
+
   /** From 0 up to, but not including, 1. */
   next(): number {
     this.state = (this.state + 0x6d2b79f5) >>> 0;

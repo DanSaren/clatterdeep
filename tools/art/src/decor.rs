@@ -3,7 +3,9 @@ use crate::math::*;
 use crate::paint::*;
 use crate::scene::Model;
 use crate::sdf::*;
-use crate::table::Theme;
+use crate::table::{Shell, Theme};
+
+const O: V3 = v(0., 0., 0.);
 
 pub fn mushroom(h: f32, r: f32, cap: Mat, seed: i32) -> Model {
     let mut m = Model::new();
@@ -156,10 +158,141 @@ fn frost(m: &mut Model, theme: &Theme) {
     m.put(&lantern(theme), v(464., 74., 92.));
 }
 
-pub fn dress(m: &mut Model, id: &str, theme: &Theme) {
-    match id {
-        "moss" => moss(m, theme),
-        "forge" => forge(m, theme),
-        _ => frost(m, theme),
+/// Bookcases against the rock, stacks nobody returned, and candles that never burn down.
+fn library(m: &mut Model, theme: &Theme) {
+    let case = wood(0x2e1a16, 0x6a4430, 0xb48058);
+    let spines = [cloth(0x4a1420, 0xa03440, 0xe88878), cloth(0x16304c, 0x346894, 0x8cc0e0), cloth(0x1c3c24, 0x44805c, 0xa8d8a0), cloth(0x4c3410, 0xa87c30, 0xf0d080), cloth(0x34204c, 0x6c4c9c, 0xc0a0e8)];
+    let page = skin(0x8c7c60, 0xe0d0ac, 0xfff8e0);
+    let shelf = |m: &mut Model, x: f32, y: f32, z: f32, long: f32, turn: f32, seed: i32| {
+        let mut s = Model::new();
+        s.add(block(v(0., -5., 20.), v(long, 3., 24.), 1.5), case);
+        for h in [0., 21., 42.] {
+            s.add(block(v(0., 2., h), v(long + 1., 8., 1.8), 0.8), case);
+        }
+        for side in [-1., 1.] {
+            s.add(block(v(side * long, 2., 21.), v(2., 8.6, 23.), 0.8), case);
+        }
+        for (row, h) in [2., 23.].iter().enumerate() {
+            let mut at = -long + 4.;
+            let mut i = 0;
+            while at < long - 5. {
+                let w = 2. + hash(seed, i, row as i32) * 2.4;
+                let tall = 6. + hash(seed, i, 7 + row as i32) * 2.6;
+                // Here and there one is missing.
+                if hash(seed, i, 21) > 0.12 {
+                    s.add(block(v(at + w, 3., h + tall), v(w * 0.92, 5., tall), 0.7), spines[(hash(seed, i, 5) * 4.99) as usize]);
+                }
+                at += w * 2.;
+                i += 1;
+            }
+        }
+        m.put(&s.map(|p| p.rz(turn)), v(x, y, z));
+    };
+    for (i, (x, y, turn)) in [(-6., 214., 14.), (-10., 372., -8.), (-8., 548., 10.), (-10., 704., -6.), (-6., 960., 12.), (644., 316., -10.), (646., 470., 8.), (644., 640., -12.), (646., 800., 6.)].iter().enumerate() {
+        shelf(m, *x, *y, 40., 19., *turn, i as i32 + 1);
+    }
+    let stack = |m: &mut Model, x: f32, y: f32, z: f32, n: i32, seed: i32| {
+        for i in 0..n {
+            let r = 11. + hash(seed, i, 1) * 5.;
+            let a = hash(seed, i, 2) * 70. - 35.;
+            let up = z + i as f32 * 5.6;
+            m.add(block(O, v(r, r * 0.72, 2.7), 0.8).rz(a).at(v(x, y, up + 2.7)), spines[(hash(seed, i, 3) * 4.99) as usize]);
+            m.add(block(O, v(r * 0.95, r * 0.7, 1.9), 0.3).rz(a).at(v(x, y + 0.9, up + 2.7)), page);
+        }
+    };
+    for (x, y, z, n, seed) in [(74., 1096., 38., 5, 1), (112., 1134., 36., 3, 2), (516., 1096., 38., 4, 3), (478., 1136., 36., 2, 4), (4., 900., 40., 3, 5), (640., 900., 40., 4, 6)] {
+        stack(m, x, y, z, n, seed);
+    }
+    let candle = |m: &mut Model, x: f32, y: f32, z: f32, h: f32| {
+        m.add(post(v(x, y, z), h, 3.4, 3., 1.).rough(0.5, 2.), skin(0x9a8a6a, 0xf0e4c4, 0xffffff));
+        m.add(egg(v(x, y, z + h + 4.), v(1.8, 1.8, 4.)), glow(0xffd070, 2.4));
+        m.lamp(v(x, y + 8., z + h + 6.), theme.lamp, 1.2, 92.);
+    };
+    for (x, y, z, h) in [(52., 1118., 38., 14.), (92., 1070., 40., 9.), (540., 1112., 38., 13.), (4., 460., 42., 11.), (638., 560., 42., 12.), (640., 230., 46., 10.), (2., 296., 46., 12.)] {
+        candle(m, x, y, z, h);
+    }
+    // Pages that got away.
+    for i in 0..9 {
+        let (x, y) = (30. + hash(i, 1, 41) * 100. + if i % 2 == 0 { 0. } else { 420. }, 1050. + hash(i, 2, 41) * 90.);
+        m.add(block(O, v(6., 4.4, 0.4), 0.2).ry(hash(i, 3, 41) * 30. - 15.).rz(hash(i, 4, 41) * 180.).at(v(x, y, 48. + hash(i, 5, 41) * 6.)), page);
+    }
+    m.put(&lantern(theme), v(138., 74., 92.));
+    m.put(&lantern(theme), v(464., 74., 92.));
+}
+
+pub fn bloom(r: f32, petal: Mat, heart: Mat, seed: i32) -> Model {
+    let mut m = Model::new();
+    for (ring, n) in [(1., 7), (0.62, 5)] {
+        for i in 0..n {
+            let a = (i as f32 + hash(seed, i, 1) * 0.3 + ring) / n as f32 * 360.;
+            let open = 58. * ring + 8.;
+            m.add(egg(v(0., 0., r * 0.6), v(r * 0.34, r * 0.1, r * 0.62)).rx(open).rz(a), petal);
+        }
+    }
+    m.add(ball(v(0., 0., r * 0.22), r * 0.26), heart);
+    m
+}
+
+/// Hedges, roses larger than they should be, and paper moons on strings.
+fn garden(m: &mut Model, theme: &Theme) {
+    let leaf = crate::paint::moss(0x12302c, 0x2c6450, 0x88c890);
+    let rose = cloth(0x5a1038, 0xc03874, 0xffa8c8).lit(0.18);
+    let pale = cloth(0x5c5488, 0xb4acdc, 0xf8f4ff).lit(0.25);
+    let gold = glow(0xffe08a, 1.3);
+    let stem = crate::paint::moss(0x14302a, 0x34684c, 0x80b078);
+    for (x, y, z, r, tall, which, seed) in [
+        (60., 1096., 38., 25., 20., 0, 1), (108., 1132., 36., 17., 10., 1, 2), (528., 1094., 38., 24., 18., 1, 3), (484., 1134., 36., 16., 9., 0, 4),
+        (-4., 300., 44., 19., 12., 0, 5), (2., 420., 42., 14., 8., 1, 6), (-6., 700., 40., 18., 12., 1, 7), (642., 380., 44., 18., 10., 0, 8),
+        (640., 620., 42., 20., 14., 1, 9), (636., 880., 40., 15., 8., 0, 10), (586., 76., 84., 17., 8., 1, 11), (16., 86., 80., 18., 8., 0, 12),
+    ] {
+        m.add(limb(v(x, y, z), v(x, y, z + tall), 2.4, 1.8), stem);
+        m.put(&bloom(r, if which == 0 { rose } else { pale }, gold, seed), v(x, y, z + tall));
+        m.lamp(v(x, y + 8., z + tall + r), if which == 0 { 0xff7ab8 } else { 0xb8b0ff }, 0.6, 70.);
+        for k in 0..3 {
+            let a = hash(seed, k, 9) * 360.;
+            m.add(egg(v(r * 0.8, 0., 0.), v(r * 0.6, r * 0.26, 1.6)).ry(-14.).rz(a).at(v(x, y, z + 3.)), leaf);
+        }
+    }
+    // Clipped hedges along the rock.
+    for (x, y, long, turn) in [(-6., 560., 40., 90.), (646., 500., 44., 90.), (-4., 880., 34., 90.), (648., 760., 38., 90.)] {
+        m.add(block(O, v(long, 13., 14.), 7.).rz(turn).at(v(x, y, 50.)).rough(3.4, 5.), leaf);
+    }
+    for (x, y, z) in [(120., 60., 118.), (476., 60., 118.), (6., 190., 74.), (636., 250., 74.)] {
+        m.add(ball(v(x, y, z), 9.5), glow(0xfff0c0, 1.25));
+        m.add(ring(v(x, y, z + 9.), 3.4, 1.), theme.inlay);
+        m.lamp(v(x, y + 12., z), 0xffe8b0, 1., 120.);
+    }
+    m.put(&lantern(theme), v(138., 74., 92.));
+    m.put(&lantern(theme), v(464., 74., 92.));
+}
+
+/// Everything is set out for the smallest table. On a larger one the edges move apart, and what stood
+/// along them stands there twice.
+pub fn dress(m: &mut Model, shell: &Shell, theme: &Theme) {
+    let mut all = Model::new();
+    match shell.place.as_str() {
+        "moss" => moss(&mut all, theme),
+        "forge" => forge(&mut all, theme),
+        "library" => library(&mut all, theme),
+        "garden" => garden(&mut all, theme),
+        _ => frost(&mut all, theme),
+    }
+    let (dx, dy) = (shell.dx, shell.dy);
+    let shift = |c: V3, down: f32| {
+        let x = if c.y < 100. && (c.x - 298.).abs() < 190. { dx / 2. } else if c.x > 298. { dx } else { 0. };
+        v(x, if c.y > 480. { down } else { 0. }, 0.)
+    };
+    let again = |c: V3| dy > 100. && c.y > 480. && c.y < 920.;
+    for p in &all.parts {
+        m.parts.push(crate::scene::Part { shape: p.shape.clone().at(shift(p.shape.c, dy)), ..p.clone() });
+        if again(p.shape.c) {
+            m.parts.push(crate::scene::Part { shape: p.shape.clone().at(shift(p.shape.c, dy * 0.45 - 60.)), ..p.clone() });
+        }
+    }
+    for l in &all.lamps {
+        m.lamps.push(crate::scene::Lamp { at: l.at + shift(l.at, dy), ..*l });
+        if again(l.at) {
+            m.lamps.push(crate::scene::Lamp { at: l.at + shift(l.at, dy * 0.45 - 60.), ..*l });
+        }
     }
 }

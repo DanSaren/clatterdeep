@@ -1,24 +1,25 @@
 import type { Rng } from '../../core/rng.ts';
 import { type Chamber, TICK } from '../chamber.ts';
 import { AFFIXES, type Affix, FOES, type FoeId } from '../content/foes.ts';
+import { NAMED, type NamedId } from '../content/named.ts';
 import { CHAMBERS, type Place } from '../content/places.ts';
 import { spawn } from './foes.ts';
 
 /** Who is still to come in this chamber. */
 export interface Waves {
   readonly guardian: FoeId | null;
-  groups: { foe: FoeId; affix: Affix | null }[][];
+  groups: { foe: FoeId; affix: Affix | null; named?: NamedId }[][];
   readonly total: number;
   nextIn: number;
   begun: boolean;
 }
 
-export function planWaves(rng: Rng, place: Place, stage: number, toll: number, dread: boolean): Waves {
+export function planWaves(rng: Rng, place: Place, stage: number, toll: number, dread: boolean, named: NamedId | null = null): Waves {
   const step = stage % CHAMBERS;
   if (step === CHAMBERS - 1)
     return { guardian: place.guardian, groups: [[{ foe: place.guardian, affix: null }]], total: 1, nextIn: 1, begun: false };
   const known = place.foes.slice(0, 2 + step);
-  let budget = 9 + stage * 1.5;
+  let budget = 11 + stage * 1.45;
   const groups: Waves['groups'] = [];
   const chance = (0.03 + stage * 0.008) * (toll >= 3 ? 2 : 1);
   while (budget > 0) {
@@ -37,13 +38,14 @@ export function planWaves(rng: Rng, place: Place, stage: number, toll: number, d
     const heads = rng.shuffle(groups).slice(0, 2);
     for (const group of heads) (group[0] as { affix: Affix | null }).affix = rng.pick(Object.keys(AFFIXES) as Affix[]);
   }
+  if (named) groups.splice(Math.min(1, groups.length), 0, [{ foe: NAMED[named].body, affix: null, named }]);
   return { guardian: null, groups, total: groups.reduce((n, g) => n + g.length, 0), nextIn: 1.2, begun: false };
 }
 
 /** Foes wait politely until the first ball is in play. */
 export function wavesTick(c: Chamber): void {
   const { waves } = c;
-  if (c.phase !== 'play') return;
+  if (c.phase !== 'play' || c.chant) return;
   if (!waves.begun) {
     if (c.waiting) return;
     waves.begun = true;
@@ -58,15 +60,15 @@ export function wavesTick(c: Chamber): void {
   waves.nextIn -= TICK * (alive === 0 ? 3 : 1);
   if (waves.nextIn > 0 || alive > 11) return;
   const group = waves.groups.shift() as Waves['groups'][number];
-  waves.nextIn = 7.5;
+  waves.nextIn = 6.8;
   if (waves.guardian) {
-    spawn(c, waves.guardian, 298, 226);
+    spawn(c, waves.guardian, c.size.centre, 226);
     return;
   }
   const spots = c.climb.rng.shuffle(c.shell.burrows);
   group.forEach((g, i) => {
     const [x, y] = spots[i % spots.length] as readonly [number, number];
-    spawn(c, g.foe, x, y, g.affix);
+    spawn(c, g.foe, x, y, g.affix, g.named ?? null);
   });
 }
 

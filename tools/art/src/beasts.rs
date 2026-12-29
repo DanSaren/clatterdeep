@@ -1,4 +1,4 @@
-//! The four old beasts and the magpie, from the chest up, looking the player in the eye.
+//! The five old beasts and the magpie, from the chest up, looking the player in the eye.
 use crate::math::*;
 use crate::paint::*;
 use crate::props::brass;
@@ -189,5 +189,47 @@ pub fn magpie() -> Model {
     m.add(tilt(chain(&[(v(18., 4., 38.), 3.), (v(26., -2., 52.), 4.4), (v(29., -8., 68.), 0.6)], 3.)), fur(0x103c5c, 0x2c80a8, 0xa0e8ff));
     m.add(ball(v(6., 27., -44.), 3.), brass());
     m.add(ball(v(6., 27., -56.), 3.), brass());
+    m
+}
+
+/// The hare: all ears, and never quite still.
+pub fn hare() -> Model {
+    let mut m = Model::new();
+    let coat = fur(0x5c4038, 0xb08c74, 0xf0d8bc).size(8.);
+    let white = fur(0xa09088, 0xf0e8e0, 0xffffff).size(8.);
+    let pink = skin(0x7c3044, 0xd87c90, 0xffc8cc);
+    m.add(egg(v(0., -8., -46.), v(35., 27., 42.)).rough(3., 8.), coat);
+    m.add(egg(v(0., 10., -42.), v(20., 16., 30.)).rough(4., 6.), white);
+    m.add(egg(v(0., 0., 4.), v(20., 20., 20.)).blend(egg(v(0., 17., -3.), v(12., 13., 11.)), 8.), coat);
+    for s in [-1., 1.] {
+        m.add(egg(v(s * 6.4, 26., -7.), v(7.4, 7., 6.4)), white);
+        // One ear up, one ear listening to something else.
+        let (lean, l) = if s > 0. { (12., 46.) } else { (34., 44.) };
+        let ear = |r: f32, l: f32| {
+            custom(v(0., 0., l * 0.5), l * 0.7, move |p| {
+                let t = (p.z / l).clamp(0., 1.);
+                let half = r * (t * 2.5 + 0.55).sin().max(0.) + 0.4;
+                (v(p.x, p.y * 1.9, 0.).len() - half).max(p.z - l).max(-p.z - 4.) * 0.6
+            })
+        };
+        let set = |x: Shape| x.rx(6.).ry(s * lean).at(v(s * 9., -3., 18.));
+        m.add(set(ear(8.6, l).cut(ear(6., l - 8.).at(v(0., 4.4, 2.)))), coat);
+        m.add(set(ear(5.4, l - 9.).at(v(0., 1.4, 2.))), pink);
+        eye(&mut m, v(s * 12.6, 13.4, 7.), 6.4, 0xff70b4, v(0.42, 0.2, 0.56), s, coat, -0.05);
+        for k in 0..3 {
+            let z = -5. - k as f32 * 3.;
+            m.add(limb(v(s * 10., 30., z), v(s * 27., 29., z + 3. - k as f32 * 3.4), 0.5, 0.25), white);
+        }
+        m.add(block(v(s * 1.9, 33.4, -15.), v(1.8, 1., 3.4), 0.6), skin(0xb0a890, 0xf8f0dc, 0xffffff));
+        // Sticks, crossed and ready.
+        m.add(limb(v(s * 26., 20., -62.), v(-s * 8., 34., -28.), 2., 1.6), wood(0x4a2c18, 0xa87040, 0xf0c080));
+        m.add(ball(v(-s * 8.4, 34.2, -27.4), 3.6), white);
+    }
+    m.add(egg(v(0., 34., -4.), v(3.4, 2.4, 2.4)), pink);
+    // The drum she never puts down.
+    let red = skin(0x5a1024, 0xc02c50, 0xff90a4).gloss(0.9);
+    m.add(post(v(0., 0., -7.), 14., 17., 17., 1.5).rx(76.).at(v(0., 28., -58.)), red);
+    m.add(post(v(0., 0., 0.), 3., 16., 16., 1.).rx(76.).at(v(0., 20.4, -56.)).at(v(0., 14., -1.)), skin(0x9c8c70, 0xf0e4c8, 0xffffff));
+    m.add(ring(O, 17., 1.8).rx(76.).at(v(0., 34.6, -57.4)), brass());
     m
 }

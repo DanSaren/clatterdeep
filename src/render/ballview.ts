@@ -10,7 +10,7 @@ import { light, rgb } from './shapes.ts';
 import { COS, px, py, SIN } from './view.ts';
 
 /** What burns inside each hero. */
-const SPIRIT: Record<HeroId, string> = { warden: '#ffe0a0', fletcher: '#ffc070', lampwright: '#ff9c40' };
+const SPIRIT: Record<HeroId, string> = { warden: '#ffe0a0', fletcher: '#ffc070', lampwright: '#ff9c40', tambour: '#ff9ac8' };
 /** The colour a combo burns in: every step of ten or so it grows hotter. */
 export const HEAT = ['#ffe0a0', '#ffc23c', '#7cf0ff', '#a58cff', '#ff7ad0', '#ff5a5a', '#ffffff'] as const;
 const STEPS = [10, 20, 35, 50, 75, 100] as const;

@@ -1,5 +1,47 @@
 # Changes
 
+## 2.0.0
+
+The mountain has grown, and it has found its rhythm.
+
+**Rhythm.** Guardians chant now. The table goes dark, the ball hangs in the light, and a written rhythm rolls towards
+your flippers: blue for the left, amber for the right, pink for both. Answer each beat as it meets its ring. Every beat
+answered flies back, every beat missed costs half a heart, and a chant answered whole breaks whoever sang it.
+
+- **Tamsin, the Hare of the Drum**, a fifth beast whose blessings live by the beat. Flip left and right in time and the
+  drum itself fights for you.
+- **The Tambour**, a fourth hero with a solo of eleven beats. Answer one chant without a miss to wake him.
+
+**A longer way up, and a choice.** Four places instead of three, twenty chambers instead of fifteen. After a guardian you
+choose where the climb goes on: through the **Sunken Library** or the **Moonlit Garden**. Ten tables in all: some wide,
+some so tall that the eye has to follow the ball, some with a short bat halfway up.
+
+**New faces.** Nine creatures, among them a book that shuts itself, a flower that catches the ball and a bell that sings
+for each of your hands. Two guardians: the Bookwyrm, who has read the ending, and Rosamund, who was promised a visit.
+
+**The named.** Seven rare foes with a name, a title and a rule of their own. Penny Pockets runs, Tick is nearly out of it,
+Sir Prickle answers a blow with a blow. Whoever fells one takes a relic home.
+
+**More to carry.** 40 blessings, 37 relics, and nine secrets with a page of their own in the book.
+
+**A living mountain.** Tall scenery on both sides of the table, something that watches from it, frogs and mice and
+beetles that get out of the ball's way, and a golden fly for those who are quick.
+
+**Rare finds feel rare.** Light, a held breath and the name in large letters, more of each the rarer it is.
+
+**Harder, and worth it.** Fewer hearts lie about, foes are tougher and come more quickly, and upgrades are stronger. What
+you pick matters.
+
+**Easier on you.**
+
+- Leave a climb and go on later, even after closing the window.
+- A blessing that takes the place of another shows what you would give up, in full.
+- Look again at any offer for a little gold.
+- The pause screen lists everything you carry and what it does.
+- New settings: softer light, a plunger that launches by itself, more time in every rhythm, still scenery.
+
+Mended: sounds that crackled in some browsers when many came at once. Music is no longer pushed down by every blow.
+
 ## 1.1.0
 
 **Play it in the browser:** <https://dansaren.github.io/clatterdeep/>

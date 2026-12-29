@@ -1,9 +1,10 @@
 import type { FoeId } from '../game/content/foes.ts';
-import type { ShellId } from '../game/tables/shells.ts';
+import type { PlaceId } from '../game/tables/shape.ts';
 import { atlasList, picture, surface } from '../render/assets.ts';
+import { turnHue } from '../render/grade.ts';
 
 /** A creature on a page of the book. */
-export function foePicture(place: ShellId, id: FoeId, size: number): HTMLCanvasElement {
+export function foePicture(place: PlaceId, id: FoeId, size: number, hue = 0): HTMLCanvasElement {
   const ratio = Math.min(2, window.devicePixelRatio || 1);
   const [canvas, ctx] = surface(size * ratio, size * ratio);
   canvas.style.width = `${size}px`;
@@ -24,6 +25,10 @@ export function foePicture(place: ShellId, id: FoeId, size: number): HTMLCanvasE
       frame.w * k,
       frame.h * k,
     );
+    if (!hue) return;
+    const pixels = ctx.getImageData(0, 0, canvas.width, canvas.height);
+    turnHue(pixels.data, hue);
+    ctx.putImageData(pixels, 0, 0);
   });
   return canvas;
 }

@@ -106,6 +106,8 @@ export class Effects {
   private time = 0;
   /** Leaves out the numbers of every blow. */
   quiet = false;
+  /** Dims whatever flashes. */
+  calm = false;
 
   /** What was just won may be carried over into the next chamber. */
   clear(keepTrophies = false): void {
@@ -213,7 +215,7 @@ export class Effects {
       stamp(ctx, circle(c.colour), c.x, c.y, c.r * (0.4 + 0.6 * grown), this.time * 0.9 + t, scale);
     }
     for (const f of this.flashes) {
-      ctx.globalAlpha = (f.life / f.full) ** 1.5;
+      ctx.globalAlpha = (f.life / f.full) ** 1.5 * (this.calm ? 0.4 : 1);
       const r = f.r * scale;
       ctx.drawImage(light(f.colour), px(f.x) * scale - r, py(f.y, 8) * scale - r * 0.86, r * 2, r * 1.72);
     }
@@ -234,13 +236,13 @@ export class Effects {
       const t = 1 - p.life / p.full;
       const w = p.r * (t < 0.12 ? t / 0.12 : 1 - ((t - 0.12) / 0.88) ** 2) * scale;
       const h = p.r * 9 * scale;
-      ctx.globalAlpha = Math.min(1, (1 - t) * 1.8);
+      ctx.globalAlpha = Math.min(1, (1 - t) * 1.8) * (this.calm ? 0.45 : 1);
       ctx.drawImage(beam(p.colour), px(p.x) * scale - w, py(p.y) * scale - h * 0.95, w * 2, h);
     }
     for (const g of this.glints) {
       const t = g.life / g.full;
       const r = g.r * (1.15 - t * 0.35) * scale;
-      ctx.globalAlpha = Math.min(1, t * 1.6);
+      ctx.globalAlpha = Math.min(1, t * 1.6) * (this.calm ? 0.4 : 1);
       ctx.save();
       ctx.translate(px(g.x) * scale, py(g.y, 14) * scale);
       ctx.rotate(g.turn);

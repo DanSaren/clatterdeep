@@ -17,7 +17,7 @@ fn gold() -> Mat {
     metal(0x6a4210, 0xdca030, 0xfff0a0)
 }
 
-/// The emblem of each beast: bolt, flame, flake, leaf.
+/// The emblem of each beast: bolt, flame, flake, leaf, and two strokes of a drum.
 fn sign(beast: usize) -> (Shape, Mat) {
     match beast {
         0 => (
@@ -38,6 +38,10 @@ fn sign(beast: usize) -> (Shape, Mat) {
                 .rx(90.),
             ice(0x2870b8, 0x8cd4ff, 0xffffff).lit(0.6),
         ),
+        4 => (
+            ring(O, 9.5, 2.6).rx(90.).join(ring(O, 16., 1.5).rx(90.).keep(block(v(0., 0., 0.), v(20., 6., 7.), 0.).join(block(O, v(4.6, 6., 20.), 0.)))).join(ball(O, 3.6)),
+            glow(0xff70bc, 1.4),
+        ),
         _ => (
             custom(O, 17., |p| {
                 let t = (p.z + 15.) / 30.;
@@ -51,8 +55,8 @@ fn sign(beast: usize) -> (Shape, Mat) {
     }
 }
 
-const TINTS: [(u32, u32, u32); 4] =
-    [(0x141c4c, 0x2c4ca0, 0x7cb0ff), (0x4c1010, 0xa83418, 0xff9850), (0x123c5c, 0x2c80a8, 0xa0e8ff), (0x14341c, 0x2c6c34, 0x9cd870)];
+const TINTS: [(u32, u32, u32); 5] =
+    [(0x141c4c, 0x2c4ca0, 0x7cb0ff), (0x4c1010, 0xa83418, 0xff9850), (0x123c5c, 0x2c80a8, 0xa0e8ff), (0x14341c, 0x2c6c34, 0x9cd870), (0x3c1030, 0x84286c, 0xf080c0)];
 
 fn medal(m: &mut Model, a: usize, b: usize) {
     let disc = post(v(0., 0., -3.), 4., 25., 25., 1.5).rx(90.).at(v(0., -9., 0.));
@@ -295,6 +299,165 @@ pub fn relic(name: &str) -> Model {
             }
             m.add(egg(v(0., 13.4, -4.), v(3.6, 2., 4.4)), ice(0x6a0c1c, 0xe03048, 0xffc0b0).lit(0.4));
         }
+        "glove" => {
+            let hide = cloth(0x3a1c10, 0x8c4c28, 0xd89058);
+            m.add(block(v(0., 0., -14.), v(9., 6.4, 7.), 2.4).blend(egg(v(0., 0., 0.), v(11.5, 6.6, 10.)), 5.), hide);
+            for (x, l) in [(-8., 11.), (-2.8, 15.), (2.8, 14.), (8., 10.)] {
+                m.add(limb(v(x * 0.85, 0., 5.), v(x * 1.15, 1., 5. + l), 3.3, 2.9), hide);
+            }
+            m.add(limb(v(9., 1., -3.), v(18., 3., 4.), 3.8, 3.), hide);
+            m.add(ring(v(0., 0., -17.), 9., 2.4).stretch(v(1., 0.72, 1.)), fur(0xa89878, 0xe8dcc0, 0xffffff));
+            m.add(egg(v(0., 6.4, 0.), v(5., 1.8, 5.)), glow(0xff8a30, 1.6));
+        }
+        "candle" => {
+            let wax = skin(0x9a8a6a, 0xf0e4c4, 0xffffff);
+            m.add(post(v(0., 0., -14.), 15., 7.4, 6.4, 1.4).blend(chain(&[(v(6., 3., 0.), 2.4), (v(7.4, 3.4, -9.), 2.8)], 1.), 2.), wax);
+            m.add(ring(v(0., 0., 1.), 5.4, 1.5), wax);
+            m.add(egg(v(0., 0., 11.), v(4.6, 4.4, 8.4)).blend(limb(v(0., 0., 16.), v(1.6, 0., 23.), 2.4, 0.3), 3.), glow(0xffb040, 1.8));
+            m.add(egg(v(0., 2.4, 8.4), v(2.4, 2.4, 4.4)), glow(0xfff4c0, 2.4));
+            m.add(post(v(0., 0., -18.), 3., 16., 14., 1.2), brass());
+            m.add(ring(O, 4.6, 1.5).rx(90.).at(v(18., 0., -15.)), brass());
+        }
+        "pebble" => {
+            m.add(egg(v(0., 0., 5.), v(16., 10., 6.6)).ry(-14.), stone(0x3a4858, 0x7c90a4, 0xd8e4ec).gloss(0.8));
+            m.add(ring(v(0., 3., 5.), 11., 1.).stretch(v(1.1, 0.9, 1.)).ry(-14.), skin(0x8c9cac, 0xe4eef4, 0xffffff));
+            for (r, x) in [(7., -8.), (11., 0.), (15., 5.)] {
+                m.add(ring(v(x, 0., -13.), r, 1.1).stretch(v(1., 0.7, 1.)), ice(0x2c6c9c, 0x80ccf0, 0xffffff).lit(0.4));
+            }
+        }
+        "thread" => {
+            for z in [-15., 13.] {
+                m.add(post(v(0., 0., z), 4.4, 12.5, 12.5, 1.4), oak());
+            }
+            let red = cloth(0x5a0c14, 0xd02c38, 0xff9488);
+            for i in 0..8 {
+                m.add(ring(v(0., 0., -9. + i as f32 * 3.), 8.6, 2.1).ry(if i % 2 == 0 { 3. } else { -3. }), red);
+            }
+            m.add(chain(&[(v(9., 3., 8.), 1.3), (v(16., 6., 2.), 1.2), (v(13., 8., -9.), 1.2), (v(20., 8., -19.), 1.)], 1.), red);
+            m.add(limb(v(17., 9., -22.), v(24., 6., -4.), 0.9, 0.5), silver());
+        }
+        "lens" => {
+            m.add(ring(O, 13., 2.6).rx(90.).at(v(-3., 0., 6.)), brass());
+            m.add(egg(v(-3., 0., 6.), v(12., 3.4, 12.)), ice(0x4a7a90, 0xb8e4f0, 0xffffff).lit(0.12));
+            m.add(limb(v(6., 0., -5.), v(17., 0., -19.), 2.8, 3.4), oak());
+            m.add(egg(v(-6., 4., 9.), v(3., 1.4, 4.4)).ry(30.), glow(0xffffff, 1.));
+            m.add(ball(v(-3., 6., 3.), 2.6), glow(0xffa030, 2.4));
+        }
+        "drum" => {
+            let red = skin(0x5a1024, 0xc02c50, 0xff90a4).gloss(0.9);
+            m.add(post(v(0., 0., -12.), 19., 14., 14., 1.).rx(10.), red);
+            for z in [-11.4, 6.6] {
+                m.add(ring(v(0., 0., z), 14., 1.8).rx(10.), brass());
+            }
+            m.add(post(v(0., 0., 6.2), 2.4, 13., 13., 1.).rx(10.), skin(0x9c8c70, 0xf0e4c8, 0xffffff));
+            for i in 0..8 {
+                let (s, c) = (i as f32 * 0.785).sin_cos();
+                let (s2, c2) = (i as f32 * 0.785 + 0.39).sin_cos();
+                m.add(limb(v(c * 14.4, s * 14.4, 6.), v(c2 * 14.4, s2 * 14.4, -11.), 0.8, 0.8).rx(10.), skin(0xa09070, 0xf0e4c8, 0xffffff));
+            }
+            for s in [-1., 1.] {
+                m.add(limb(v(s * 17., 8., 20.), v(-s * 3., 4., 10.), 1.3, 1.1), oak());
+                m.add(ball(v(-s * 3.4, 4., 10.), 2.4), bone());
+            }
+        }
+        "bottle" => {
+            m.add(limb(v(0., 0., 2.), v(0., 0., -19.), 2.4, 2.1), bone());
+            m.add(egg(v(0., 1., 10.), v(9., 8., 9.4)).blend(block(v(0., 2., 2.), v(5., 5., 4.), 1.5), 3.), bone());
+            for s in [-1., 1.] {
+                m.add(egg(v(s * 3.6, 7.6, 10.), v(2.7, 2., 3.)), plain(0x1c1014));
+                m.add(block(v(s * 2., 7.4, -0.4), v(1., 0.8, 2.), 0.3), bone());
+            }
+            m.add(egg(v(0., 8.6, 6.), v(1., 0.8, 1.6)), plain(0x1c1014));
+            for (z, l) in [(-17., 9.), (-11., 7.)] {
+                m.add(limb(v(0., 0., z), v(l, 0., z), 2., 1.9), bone());
+            }
+        }
+        "nest" => {
+            for i in 0..14 {
+                let a = i as f32 * 0.9;
+                let r = 13. + (i % 3) as f32 * 1.4;
+                let p = |t: f32, z: f32| v(t.cos() * r, t.sin() * r * 0.8, z);
+                let z = -13. + (i % 5) as f32 * 2.6;
+                m.add(chain(&[(p(a, z), 1.6), (p(a + 0.9, z + 1.4), 1.8), (p(a + 1.8, z - 0.6), 1.3)], 1.), wood(0x3c2818, 0x84603c, 0xd0a870));
+            }
+            m.add(egg(v(0., 0., -11.), v(12., 9.6, 5.)), wood(0x2c1c12, 0x5c4028, 0x94704c));
+            for (x, y, z) in [(-5., 2., -4.), (5., 1., -4.6), (0., -3., -2.), (1., 6., -5.)] {
+                m.add(post(v(0., 0., -1.), 2.2, 6., 6., 0.6).rx(30. + x * 6.).ry(x * 4.).at(v(x, y, z)), gold());
+            }
+            m.add(egg(v(4., -2., 6.), v(3.4, 3., 4.4)), ice(0x6a0c1c, 0xe03048, 0xffc0b0).lit(0.4));
+        }
+        "anchor" => {
+            m.add(limb(v(0., 0., 13.), v(0., 0., -16.), 2.8, 3.2), iron());
+            m.add(ring(O, 4.4, 1.7).rx(90.).at(v(0., 0., 18.)), iron());
+            m.add(limb(v(-9., 0., 9.), v(9., 0., 9.), 2., 2.), oak());
+            for s in [-1., 1.] {
+                m.add(chain(&[(v(0., 0., -17.), 3.2), (v(s * 9., 0., -14.), 2.8), (v(s * 15., 0., -5.), 2.)], 2.), iron());
+                m.add(limb(v(s * 10., 0., -7.), v(s * 17., 0., -1.), 0.6, 3.4), iron());
+            }
+            m.add(chain(&[(v(4., 2., 19.), 1.4), (v(9., 5., 8.), 1.5), (v(2., 6., -2.), 1.5), (v(-6., 5., -9.), 1.4), (v(-10., 4., -20.), 1.1)], 1.), cloth(0x6a5434, 0xc8a870, 0xfff0c4));
+        }
+        "jar" => {
+            let glass = post(v(0., 0., -16.), 25., 12.5, 12., 3.4).shell(0.7).cut(egg(v(0., 16., -3.), v(9., 9., 10.)));
+            m.add(glass, ice(0x4a7a90, 0xa8d8e0, 0xffffff));
+            m.add(post(v(0., 0., 9.), 5., 9.6, 9., 1.), oak());
+            m.add(ring(v(0., 0., 7.6), 10.4, 1.4), cloth(0x6a5434, 0xc8a870, 0xfff0c4));
+            for s in [-1., 1.] {
+                m.add(egg(v(s * 4.6, 3., -1.), v(4.8, 1., 6.)).ry(-s * 34.), glow(0xffe8a0, 1.6));
+                m.add(egg(v(s * 3.4, 3., -7.4), v(3., 1., 3.6)).ry(s * 24.), glow(0xffc860, 1.5));
+            }
+            m.add(egg(v(0., 4., -4.), v(1.7, 1.7, 5.)), bone());
+        }
+        "shears" => {
+            for s in [-1., 1.] {
+                let blade = slab(vec![(-2.6, 0.), (2.6, 0.), (0.4, 25.), (-1.4, 21.)], -1.1, 1.1, 0.4).rx(90.);
+                m.add(blade.ry(s * 13.).at(v(0., s * 1.2, -1.)), silver());
+                m.add(limb(v(0., s * 1.2, 0.), v(-s * 6.4, s * 1.2, -8.), 1.9, 1.7), silver());
+                m.add(ring(O, 5.2, 1.7).rx(90.).at(v(-s * 9., s * 1.2, -14.)), gold());
+            }
+            m.add(ball(v(0., 2.6, 0.), 2.2), gold());
+        }
+        "die" => {
+            let turn = |x: Shape| x.rx(24.).rz(34.);
+            m.add(turn(block(O, v(12., 12., 12.), 3.)), skin(0x2c1050, 0x6c34a8, 0xd0a0f8).gloss(1.2));
+            for (x, z) in [(-5.4, -5.4), (5.4, 5.4), (0., 0.), (-5.4, 5.4), (5.4, -5.4)] {
+                m.add(turn(egg(v(x, 12., z), v(2.2, 1., 2.2))), glow(0xfff0b0, 1.3));
+                if x != 0. {
+                    m.add(turn(egg(v(x, z, 12.), v(2.2, 2.2, 1.))), glow(0xfff0b0, 1.3));
+                }
+            }
+            m.add(turn(egg(v(-12., 0., 0.), v(1., 3., 3.))), glow(0xfff0b0, 1.3));
+        }
+        "bellows" => {
+            let red = skin(0x5a0c1c, 0xc82c40, 0xff8c80).gloss(0.6);
+            m.add(heart(1.75).at(v(0., -2., 4.)), red);
+            m.add(heart(1.5).at(v(0., 3.4, 4.)), red.shade(1.15));
+            for i in 0..3 {
+                m.add(heart(1.82).keep(block(v(0., -5. + i as f32 * 3.6, 0.), v(40., 0.7, 40.), 0.)).at(v(0., -1., 4.)).grow(0.7), brass());
+            }
+            m.add(limb(v(0., 0., -8.), v(0., 0., -20.), 4., 2.2), iron());
+            m.add(egg(v(0., 1., -23.), v(3., 3., 4.6)), glow(0xffa040, 2.));
+        }
+        "moon" => {
+            let face = post(v(0., 0., -3.), 6., 17., 17., 2.).rx(90.).cut(post(v(0., 0., -6.), 12., 14., 14., 1.).rx(90.).at(v(9., 0., 5.)));
+            m.add(face, skin(0x7c84b0, 0xe0e4ff, 0xffffff).lit(0.7));
+            m.add(ball(v(8., 0., 5.), 6.6).rough(0.5, 3.), skin(0x8c7440, 0xf4dc90, 0xfffae0).lit(0.6));
+            for (x, z, r) in [(17., 17., 1.8), (-2., -20., 1.4), (20., -10., 1.6), (-19., 16., 1.3)] {
+                m.add(ball(v(x, 0., z), r), glow(0xffffff, 1.4));
+            }
+        }
+        "choir" => {
+            m.add(limb(v(-19., 0., 15.), v(19., 0., 15.), 2.2, 2.2), oak());
+            for (x, r, z) in [(-12., 7., 0.), (0., 8.6, -3.), (12., 6., 2.)] {
+                let bell = custom(v(0., 0., -6.), r * 2.2, move |p| {
+                    let t = (-p.z / (r * 1.9)).clamp(0., 1.);
+                    let q = r * (0.42 + 0.3 * smoothstep(0., 0.35, t) + 0.4 * smoothstep(0.6, 1., t));
+                    ((p.x * p.x + p.y * p.y).sqrt() - q).max(p.z).max(-p.z - r * 1.9) * 0.7
+                });
+                m.add(bell.at(v(x, 0., z + r)), gold());
+                m.add(ball(v(x, 0., z - r * 0.95), r * 0.3), iron());
+                m.add(limb(v(x, 0., z + r), v(x, 0., 15.), 0.9, 0.9), brass());
+            }
+        }
         _ => {
             // The anvil that is never full.
             let body = block(v(0., 0., 8.), v(17., 8., 6.), 1.8).join(limb(v(15., 0., 9.), v(25., 0., 12.), 5.4, 1.)).blend(block(v(0., 0., -3.), v(8., 6., 9.), 1.), 5.).join(block(v(0., 0., -14.), v(14., 9., 4.), 1.4));
@@ -311,9 +474,49 @@ pub fn relic(name: &str) -> Model {
     m
 }
 
-pub const RELICS: [&str; 22] = [
+pub const RELICS: [&str; 37] = [
     "whetstone", "feather", "lodestone", "coil", "tinheart", "paw", "oil", "tusk", "boot", "splinter", "echobell", "fang", "fuse",
-    "luckycoin", "hourglass", "twin", "giantring", "quill", "spring", "mirror", "crown", "anvil",
+    "luckycoin", "hourglass", "twin", "giantring", "quill", "spring", "mirror", "crown", "anvil", "glove", "candle", "pebble", "thread", "lens", "drum", "bottle", "nest", "anchor", "jar", "shears", "die",
+    "bellows", "moon", "choir",
 ];
 pub const SLOTS: [&str; 6] = ["strike", "flip", "bump", "nudge", "gift", "bounty"];
-pub const BEASTS: [&str; 4] = ["ram", "vixen", "owl", "toad"];
+pub const BEASTS: [&str; 5] = ["ram", "vixen", "owl", "toad", "hare"];
+pub const PLACES: [&str; 5] = ["moss", "library", "garden", "forge", "frost"];
+
+/// The sign of a place, for the door that leads there.
+pub fn place(id: &str) -> Model {
+    let mut m = Model::new();
+    let (n, _) = PLACES.iter().enumerate().find(|(_, p)| **p == id).unwrap();
+    let tints = [(0x14341c, 0x2c6c34, 0x9cd870), (0x241a48, 0x503c8c, 0xb8a0f0), (0x3c1038, 0x883070, 0xf490c8), (0x4c1c10, 0xa84c20, 0xffb060), (0x123c5c, 0x2c80a8, 0xa0e8ff)];
+    let (a, b, c) = tints[n];
+    m.add(post(v(0., 0., -3.), 4., 25., 25., 1.5).rx(90.).at(v(0., -9., 0.)), skin(a, b, c).gloss(0.7).size(14.));
+    m.add(ring(O, 25., 2.6).rx(90.).at(v(0., -8., 0.)), brass());
+    match id {
+        "moss" => {
+            m.put(&crate::decor::mushroom(20., 14., skin(0x5a1420, 0xb0302a, 0xf08048).gloss(0.6), 2), v(-3., 2., -17.));
+            m.put(&crate::decor::mushroom(11., 7., skin(0x5a1420, 0xb0302a, 0xf08048).gloss(0.6), 5), v(12., 6., -17.));
+        }
+        "library" => {
+            for s in [-1., 1.] {
+                m.add(block(v(s * 9., 0., 0.), v(9.6, 1.4, 12.), 0.8).rz(-s * 14.).at(v(0., 1., 0.)), cloth(0x5a1828, 0xb03848, 0xf49080));
+                m.add(block(v(s * 8.6, 2.4, 0.), v(8.8, 1.6, 11.), 0.8).rz(-s * 14.).at(v(0., 1., 0.)), skin(0x8c7c60, 0xe6d8b4, 0xfffaea));
+            }
+        }
+        "garden" => {
+            let flower = crate::decor::bloom(19., cloth(0x5a1038, 0xd04884, 0xffb0cc).lit(0.2), glow(0xffe08a, 1.3), 2);
+            m.put(&flower.map(|p| p.rx(-74.)), v(0., 0., 0.));
+        }
+        "forge" => {
+            let (shape, mat) = sign(1);
+            m.add(shape.scale(1.05).at(v(0., 1., 0.)), mat);
+        }
+        _ => {
+            m.add(chain(&[(v(0., 0., 13.), 3.), (v(0., 0., 8.), 7.), (v(0., 0., -4.), 9.4), (v(0., 0., -11.), 13.)], 3.), gold());
+            m.add(ball(v(0., 2., -17.), 4.2), iron());
+            for x in [-12., 0., 12.] {
+                m.add(limb(v(x, 6., 20. - x.abs() * 0.5), v(x, 6., 12. - x.abs() * 0.5), 2.4, 0.3), ice(0x1c4a86, 0x74c0f0, 0xf0fcff).lit(0.4));
+            }
+        }
+    }
+    m
+}

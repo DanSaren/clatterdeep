@@ -110,6 +110,67 @@ const parts: Record<string, (page: Page) => Promise<void>> = {
   },
 
   /** Every place at its busiest: how long a picture takes. */
+  /** A climb is left in the middle, the page is closed, and it goes on in the same chamber. */
+  async later(page) {
+    await press(page, 'Climb');
+    await page.evaluate(() => {
+      const { run } = (window as never as Win).clatterdeep;
+      run.addRelic('lens');
+      run.jump(0, true);
+      const gate = run.chamber.gates[0];
+      if (gate) run.enter(gate);
+      while (run.offer) run.decline();
+    });
+    assert.equal(await state(page, (app) => app.run.stage), 1);
+    const before = await state(page, (app) => app.run.chamber.layoutName);
+    await page.keyboard.press('Escape');
+    await press(page, 'Leave for later');
+    assert.equal(await state(page, (app) => app.mode), 'title');
+    await page.reload();
+    await page.waitForSelector('.screen.title');
+    await press(page, 'Climb on');
+    assert.equal(await state(page, (app) => app.run.stage), 1);
+    assert.equal(await state(page, (app) => app.run.relic('lens')), 1);
+    assert.equal(await state(page, (app) => app.run.chamber.layoutName), before);
+  },
+
+  /** A guardian chants, and real keys answer: left, right, left, right. */
+  async chant(page) {
+    await press(page, 'Climb');
+    await page.evaluate(() => {
+      const app = (window as never as Win).clatterdeep;
+      app.demo(4, 3);
+      const foe = app.run.chamber.foes.find((f) => f.kind.guardian);
+      if (!foe) throw new Error('No guardian');
+      foe.turn = 1;
+      foe.blowIn = 0.1;
+      Object.assign(foe, { hp: 1e6, maxHp: 1e6 });
+    });
+    await until('the chant', () => state(page, (app) => app.run.chamber.chant !== null));
+    const notes = await state(page, (app) => app.run.chamber.chant?.of ?? 0);
+    assert.ok(notes >= 4);
+    let hits = 0;
+    const from = Date.now();
+    while (Date.now() - from < 12000) {
+      const next = await state(page, (app) => {
+        const c = app.run.chamber;
+        if (!c.chant) return null;
+        const [b] = c.blasts.filter((x) => x.tight).sort((x, y) => y.y - x.y);
+        return { hits: c.chant.hits, side: b?.side ?? 0, left: b ? (c.size.line - b.y) / b.speed : 9 };
+      });
+      if (!next) break;
+      hits = Math.max(hits, next.hits);
+      if (next.left > 0.12) continue;
+      const key = next.side === 1 ? 'KeyD' : 'KeyA';
+      await page.keyboard.down(key);
+      await sleep(60);
+      await page.keyboard.up(key);
+    }
+    // A test sees the table through a keyhole: most of the beats are enough.
+    assert.ok(hits >= notes / 2, `${hits} of ${notes}`);
+    await until('the ball back in play', () => state(page, (app) => app.run.chamber.world.balls.some((b) => !b.held)));
+  },
+
   async speed(page) {
     await press(page, 'Climb');
     for (const stage of [4, 9, 14]) {

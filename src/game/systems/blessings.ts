@@ -66,9 +66,13 @@ export function strike(c: Chamber, ball: Ball, foe: Foe, speed: number): boolean
     if (!broke) return true;
   }
   let damage = stats.might * Math.min(2, Math.max(0.65, 0.45 + speed / 900)) * (1 + c.combo * stats.comboMight);
-  if (foe.hp >= foe.maxHp) damage *= 1 + climb.relic('tusk') * 0.45;
+  if (foe.hp >= foe.maxHp) damage *= 1 + climb.relic('tusk') * 0.6;
   if (mind.plough > 0) damage *= 1 + climb.boon('toad-flip');
-  if (mind.sprung) damage *= 1 + climb.relic('spring') * 0.35;
+  if (mind.sprung) damage *= 1 + climb.relic('spring') * 0.5;
+  damage *= 1 + climb.relic('candle') * 0.07 * climb.missing;
+  damage *= 1 + climb.relic('nest') * Math.min(0.4, climb.gold / 800);
+  if (c.fresh < 3 * climb.relic('pebble')) damage *= 2;
+  c.fresh++;
   mind.sprung = false;
   if (mind.charged) {
     mind.charged = false;
@@ -85,11 +89,13 @@ export function strike(c: Chamber, ball: Ball, foe: Foe, speed: number): boolean
   if (kindle) ignite(c, foe, kindle);
   if (climb.boon('owl-strike')) chill(c, foe, 1);
   c.harm(foe, damage, 'iron', true, crit);
+  const offbeat = climb.boon('hare-strike');
+  if (offbeat && c.combo % 4 === 0 && !foe.gone) c.soon(0.14, () => c.harm(foe, damage * offbeat, 'beat'));
   if (forked) {
     const next = c.nearest(foe.x, foe.y, new Set([foe]), 190);
     if (next) lightning(c, foe.x, foe.y, next, 2, damage * forked, new Set([foe]));
   }
-  if (rng.chance(1 - 0.88 ** climb.relic('splinter'))) {
+  if (rng.chance(1 - 0.82 ** climb.relic('splinter'))) {
     const next = c.nearest(foe.x, foe.y, new Set([foe]));
     if (next) c.fling('rune', foe.x, foe.y, stats.might * 0.9, next, 0, -200);
   }
@@ -122,9 +128,11 @@ export function flipped(c: Chamber, ball: Ball, speed: number, at: number): void
   if (climb.boon('toad-flip')) mind.plough = 1;
   const lowest = c.lowest();
   if (lowest) {
-    const damage = might * (0.25 + 0.3 * Math.min(1, speed / 1500));
-    c.fling('lamp', ball.x, ball.y - 8, damage, lowest, -140, -560);
-    if (clean) c.fling('lamp', ball.x, ball.y - 8, damage, c.lowest(new Set([lowest])) ?? lowest, 140, -560);
+    const damage = might * (0.22 + 0.28 * Math.min(1, speed / 1500)) * (1 + climb.relic('glove') * 0.5);
+    const lights = (clean ? 2 + climb.relic('lens') : 1) * (1 + climb.relic('moon'));
+    const second = c.lowest(new Set([lowest])) ?? lowest;
+    for (let i = 0; i < lights; i++)
+      c.fling('lamp', ball.x, ball.y - 8, damage, i % 2 ? second : lowest, (i % 2 ? 1 : -1) * (140 + i * 40), -560);
   }
   const near = c.nearest(ball.x, ball.y);
   const icicles = climb.boon('owl-flip');
@@ -138,6 +146,9 @@ export function bumped(c: Chamber, x: number, y: number): void {
   const { might } = climb.stats;
   const caps = climb.boon('ram-bump');
   const near = caps ? c.nearest(x, y) : null;
+  const echo = climb.boon('hare-bump');
+  if (echo && c.time - c.bumpedAt < 1) c.burst(x, y, 88, might * echo, 'beat');
+  c.bumpedAt = c.time;
   if (near) lightning(c, x, y, near, 1, might * caps);
   const coals = climb.boon('vixen-bump');
   if (coals) {
@@ -170,8 +181,55 @@ export function nudged(c: Chamber, balls: readonly Ball[]): void {
     }
   const drift = climb.boon('owl-nudge');
   if (drift) c.drift = Math.max(c.drift, drift);
+  const stamp = climb.boon('hare-nudge');
+  if (stamp) {
+    climb.bus.emit({ type: 'burst', x: c.size.centre, y: c.size.hearth, r: 240, element: 'beat' });
+    for (const foe of [...c.living]) {
+      if (!foe.kind.guardian && foe.state !== 'digs') {
+        foe.y = Math.max(190, foe.y - 70);
+        if (foe.state === 'strikes') {
+          foe.state = 'walks';
+          foe.t = 0;
+        }
+      }
+      c.harm(foe, might * stamp, 'beat');
+    }
+  }
   const roots = climb.boon('toad-nudge');
   if (roots) for (const foe of c.living) foe.held = Math.max(foe.held, foe.kind.guardian ? 0 : roots);
+}
+
+/** Lightning out of a clear sky, for whoever comes first. */
+function strikeDown(c: Chamber, damage: number): void {
+  const foe = c.lowest();
+  if (foe) lightning(c, foe.x + c.climb.rng.range(-40, 40), foe.y - 220, foe, 2, damage);
+}
+
+const chillLowest = (c: Chamber): void => {
+  for (const foe of [...c.living].sort((a, b) => b.y - a.y).slice(0, 3)) chill(c, foe, 1);
+};
+
+/** A stroke of the drum, in time. */
+export function drummed(c: Chamber, x: number, y: number): void {
+  const { climb } = c;
+  const { might } = climb.stats;
+  const roll = climb.boon('hare-flip') + (climb.heroId === 'tambour' ? 0.14 : 0);
+  if (roll) c.fling('beat', x, y - 16, might * roll, c.lowest(), 0, -480);
+  if (climb.boon('ram-hare') && c.cadence.count % 4 === 0) strikeDown(c, might * climb.boon('ram-hare'));
+  if (climb.boon('owl-hare')) chillLowest(c);
+  if (climb.boon('toad-hare') && c.cadence.count === 8 && !c.hopped) {
+    c.hopped = true;
+    climb.mend(1);
+  }
+}
+
+/** A blow has been thrown back. */
+export function answered(c: Chamber): void {
+  const { climb } = c;
+  const dance = climb.boon('vixen-hare');
+  if (dance) for (const foe of c.living) ignite(c, foe, dance);
+  if (climb.boon('ram-hare')) strikeDown(c, climb.stats.might * climb.boon('ram-hare'));
+  if (climb.boon('owl-hare')) chillLowest(c);
 }
 
 /** Every hit of a combo comes past here. */
@@ -199,7 +257,7 @@ export function fell(c: Chamber, foe: Foe, element: Element): void {
   }
   if (foe.frozen > 0 && climb.rng.chance(climb.boon('owl-toad'))) c.drops.push(heart(foe.x, foe.y));
   if (foe.kind.bursts) c.burst(foe.x, foe.y, 96, foe.maxHp * 0.9 + might, 'fire', foe);
-  else if (climb.rng.chance(1 - 0.86 ** climb.relic('fuse'))) c.burst(foe.x, foe.y, 80, might * 1.6, 'fire', foe);
+  else if (climb.rng.chance(1 - 0.8 ** climb.relic('fuse'))) c.burst(foe.x, foe.y, 80, might * 1.6, 'fire', foe);
 }
 
 /** A gathered spark. */
@@ -211,6 +269,7 @@ export function gathered(c: Chamber, x: number, y: number): void {
 
 /** Things that go on by themselves: fire, cold, arrows. */
 export function tick(c: Chamber): void {
+  if (c.chant) return;
   const { might } = c.climb.stats;
   const beat = Math.floor(c.time / 0.5) !== Math.floor((c.time - TICK) / 0.5);
   for (const foe of c.living) {
@@ -223,12 +282,14 @@ export function tick(c: Chamber): void {
       if (foe.chillLeft <= 0) foe.chill = 0;
     }
   }
-  for (const patch of c.patches) {
-    patch.left -= TICK;
-    if (beat)
-      for (const foe of c.living)
-        if (Math.hypot(foe.x - patch.x, foe.y - patch.y) < patch.r + foe.r * 0.6) c.harm(foe, patch.rate * 0.5, 'fire');
-  }
+  for (const patch of c.patches) patch.left -= TICK;
+  // However many flames lick at somebody, only the hottest counts.
+  if (beat && c.patches.length)
+    for (const foe of c.living) {
+      let hottest = 0;
+      for (const p of c.patches) if (p.rate > hottest && Math.hypot(foe.x - p.x, foe.y - p.y) < p.r + foe.r * 0.6) hottest = p.rate;
+      if (hottest) c.harm(foe, hottest * 0.5, 'fire');
+    }
   c.patches = c.patches.filter((p) => p.left > 0);
   const tail = c.climb.boon('vixen-flip');
   for (const ball of c.world.balls) {
@@ -241,11 +302,16 @@ export function tick(c: Chamber): void {
     if (Math.floor(mind.trail * 10) !== Math.floor((mind.trail + TICK) * 10) && c.patches.length < 40 && ball.y < 960)
       c.patches.push({ x: ball.x, y: ball.y, r: 20, rate: might * tail, left: 1.4 });
   }
+  if (c.climb.relic('jar') && Math.floor(c.time / 2) !== Math.floor((c.time - TICK) / 2)) {
+    const ball = c.world.balls.find((b) => !b.held);
+    const foe = ball && c.nearest(ball.x, ball.y);
+    if (ball && foe) c.fling('lamp', ball.x, ball.y, might * 0.7 * c.climb.relic('jar'), foe, 200, -200);
+  }
   if (c.arrows > 0 && Math.floor(c.time * 9) !== Math.floor((c.time - TICK) * 9)) {
     const foe = c.living.length ? c.climb.rng.pick(c.living) : null;
     if (foe) {
       c.arrows--;
-      const ball = c.world.balls.find((b) => !b.held) ?? { x: 298, y: 900 };
+      const ball = c.world.balls.find((b) => !b.held) ?? { x: c.size.centre, y: c.size.hearth };
       c.fling('arrow', ball.x, ball.y, might * 1.5, foe, c.climb.rng.range(-400, 400), -500);
     }
   }

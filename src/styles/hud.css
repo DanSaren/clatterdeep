@@ -504,3 +504,166 @@
 .narrow .combo {
   text-align: right;
 }
+
+/* Tall pieces of the place at the edges of the page, behind everything. */
+.flanks {
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+}
+.flanks[hidden] {
+  display: none;
+}
+.flank {
+  position: fixed;
+  top: 0;
+  bottom: 0;
+  width: var(--flank, 0);
+  overflow: hidden;
+  contain: strict;
+  pointer-events: none;
+}
+.flank.west {
+  left: 0;
+}
+.flank.east {
+  right: 0;
+}
+.flank i {
+  position: absolute;
+  inset: 0;
+  background: right bottom / auto 100% no-repeat;
+  opacity: 0.8;
+  mask: linear-gradient(90deg, #000 62%, transparent);
+}
+.flank.east i {
+  transform: scaleX(-1);
+}
+.still canvas {
+  display: none;
+}
+.flank canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+[data-mode="title"] .flank i {
+  opacity: 0.6;
+}
+
+/* The way up: four places, and the chambers of this one. */
+.route {
+  display: flex;
+  gap: 6px;
+  margin-top: 8px;
+}
+.leg {
+  display: grid;
+  place-items: center;
+  width: 42px;
+  height: 42px;
+  border-radius: 50%;
+  font-size: 22px;
+  color: #7d6238;
+  opacity: 0.5;
+}
+.leg:not(:has(.icon)) {
+  border: 2px dashed #5c4830;
+}
+.leg.done {
+  opacity: 0.75;
+}
+.leg.now {
+  opacity: 1;
+  box-shadow: 0 0 14px 3px #ffb04a99;
+}
+
+/* Somebody with a name. */
+.banner h1 {
+  color: var(--tone, #ffe9bd);
+}
+.banner .rule {
+  margin: 10px auto 0;
+  width: 78%;
+  padding: 6px 14px;
+  font-size: 19px;
+  font-style: normal;
+  background: #14101ad0;
+}
+.banner.person.go {
+  animation-duration: 5s;
+}
+
+/* A rare find. */
+.glory {
+  --tone: var(--rare);
+  position: absolute;
+  inset: 0;
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  padding-bottom: 34%;
+  text-align: center;
+  visibility: hidden;
+  pointer-events: none;
+  text-shadow:
+    0 0 14px #000,
+    0 0 5px #000,
+    0 2px 0 #000;
+  /* Light from the edges, gone again before it reaches the page. */
+  background: radial-gradient(closest-side, transparent 52%, color-mix(in srgb, var(--tone) 46%, transparent) 84%, transparent);
+}
+.glory.epic {
+  --tone: var(--epic);
+}
+.glory.legendary {
+  --tone: var(--legendary);
+}
+.glory small {
+  font-size: 22px;
+  letter-spacing: 0.12em;
+  color: var(--tone);
+}
+.glory b {
+  font:
+    600 58px / 1.05 "Grenze Gotisch",
+    Grenze,
+    serif;
+  color: #fff4d8;
+}
+.glory p {
+  max-width: 82%;
+  font-size: 20px;
+}
+.glory.go {
+  animation: glory 2.1s ease-out;
+}
+.glory.epic.go {
+  animation-duration: 2.7s;
+}
+.glory.legendary.go {
+  animation-duration: 3.4s;
+}
+@keyframes glory {
+  0% {
+    visibility: visible;
+    opacity: 0;
+    transform: scale(1.3);
+  }
+  12% {
+    opacity: 1;
+    transform: none;
+  }
+  72% {
+    opacity: 1;
+  }
+  100% {
+    visibility: visible;
+    opacity: 0;
+  }
+}
+.narrow :is(.route, .flanks) {
+  display: none;
+}

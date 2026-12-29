@@ -84,9 +84,9 @@ export function dropsTick(c: Chamber): void {
       // What nobody fetches rolls down to the hearth by itself.
       d.vx *= 0.96;
       d.vy = Math.min(120, d.vy + 90 * TICK);
-      if (d.y > 960) take(c, d);
+      if (d.y > c.size.hearth + 160) take(c, d);
     }
-    d.x = Math.min(560, Math.max(36, d.x + d.vx * TICK));
+    d.x = Math.min(c.size.right - 12, Math.max(36, d.x + d.vx * TICK));
     d.y = Math.max(96, d.y + d.vy * TICK);
   }
   if (c.drops.some((d) => d.gone)) c.drops = c.drops.filter((d) => !d.gone);

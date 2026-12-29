@@ -4,9 +4,10 @@ import { type Ball, newBall, RailTrack } from '../physics/ball.ts';
 import type { Flipper } from '../physics/flipper.ts';
 import { type Body, World } from '../physics/world.ts';
 import type { BoonId } from './content/boons.ts';
-import { flip, LAIR, LAYOUTS, type Place } from './content/places.ts';
+import { flip, LAIR, LAYOUTS, laid, type Place } from './content/places.ts';
 import type { RelicId } from './content/relics.ts';
-import type { Blast, Drop, Foe, Gate, Missile, Patch, PropState } from './entities.ts';
+import type { SecretId } from './content/secrets.ts';
+import type { Blast, Drop, Foe, Gate, Lanternfly, Missile, Patch, PropState } from './entities.ts';
 import type { Bus, Element } from './events.ts';
 import type { Stats } from './stats.ts';
 import { ballsTick, launchBall } from './systems/balls.ts';
@@ -15,10 +16,13 @@ import * as blessings from './systems/blessings.ts';
 import { dropsTick, heart, scatter } from './systems/drops.ts';
 import { foesTick } from './systems/foes.ts';
 import { missilesTick } from './systems/missiles.ts';
+import { knocked, untouched } from './systems/named.ts';
 import { makeProps, propsTick, touchProp } from './systems/props.ts';
+import { type Chant, drum, rhythmTick, solo } from './systems/rhythm.ts';
+import { flyTick } from './systems/secrets.ts';
 import { type Waves, wavesTick } from './systems/waves.ts';
-import type { Shell } from './tables/shape.ts';
-import { SHELLS } from './tables/shells.ts';
+import type { Shell, Size } from './tables/shape.ts';
+import { SHELLS, type TableId } from './tables/shells.ts';
 
 /** What the climb lends to each chamber: the hero's strength, purse and hearts. */
 export interface Climb {
@@ -30,9 +34,14 @@ export interface Climb {
   /** Seconds climbed so far; the deep wakes with it. */
   readonly seconds: number;
   readonly heroId: string;
+  /** What the player asked for: more room in every rhythm, and a plunger that minds itself. */
+  readonly ease: boolean;
+  readonly launches: boolean;
   gold: number;
   /** Share of the hearts that is missing. */
   readonly hurt: number;
+  /** Empty half hearts. */
+  readonly missing: number;
   boon(id: BoonId): number;
   relic(id: RelicId): number;
   spark(value: number): void;
@@ -41,6 +50,11 @@ export interface Climb {
   wound(halves: number): void;
   mend(halves: number): void;
   felled(foe: Foe): void;
+  secret(id: SecretId): void;
+  /** A secret that keeps a coffer. */
+  reward(id: SecretId, x: number, y: number): void;
+  /** One of the three doors that was shut. */
+  wakeDoor(): void;
   addRelic(id: RelicId, x: number, y: number): void;
   tally(element: Element, amount: number): void;
   score(points: number): void;
@@ -63,8 +77,9 @@ export interface Mind {
   still: number;
 }
 
-export const HEARTH = 800;
 export const TICK = 1 / 60;
+/** The mountain only pities those who have lost a good part of their hearts. */
+export const SORE = 0.4;
 /** Hits in a row at which the mountain answers. */
 export const PEALS = [10, 20, 35, 50, 75, 100, 150, 200] as const;
 
@@ -73,6 +88,7 @@ export class Chamber {
   readonly climb: Climb;
   readonly place: Place;
   readonly shell: Shell;
+  readonly size: Size;
   readonly world: World;
   readonly track: RailTrack;
   readonly layoutName: string;
@@ -105,6 +121,27 @@ export class Chamber {
   readonly raised: [number, number] = [9, 9];
   /** Bulwark and Snowdrift. */
   bulwark = 0;
+  /** What is being sung, by them or by us. */
+  chant: Chant | null = null;
+  /** Strokes of both hands in turn, in time. */
+  readonly cadence = { count: 0, side: 0, since: 9 };
+  /** Whether anybody listens to the drumming. */
+  drums: boolean;
+  /** Hits since the last launch, and when a bumper was last struck. */
+  fresh = 9;
+  bumpedAt = -9;
+  anchors: number;
+  mended = false;
+  hopped = false;
+  whirled = false;
+  hundred = false;
+  fly: Lanternfly | null = null;
+  readonly flyAt: number;
+  /** Bumpers struck in the quiet, and passes of each spinner. */
+  knocks = 0;
+  readonly whirls: number[][] = [];
+  /** A ball in somebody's teeth. */
+  grip: { foe: Foe; ball: Ball; left: number } | null = null;
   drift = 0;
   /** Seconds each flipper is stuck. */
   readonly gummed: number[];
@@ -119,11 +156,13 @@ export class Chamber {
   readonly shutter: Body;
   shrineHolds: { ball: Ball; left: number } | null = null;
   private ids = 1;
+  private later: { left: number; act: () => void }[] = [];
 
-  constructor(climb: Climb, place: Place, waves: Waves) {
+  constructor(climb: Climb, place: Place, table: TableId, waves: Waves) {
     this.climb = climb;
     this.place = place;
-    this.shell = SHELLS[place.id];
+    this.shell = SHELLS[table];
+    this.size = this.shell.size;
     this.waves = waves;
     this.world = new World(this.shell, {
       body: (ball, body, speed) => {
@@ -135,11 +174,16 @@ export class Chamber {
         }
         const foe = body as Foe;
         this.meet(ball);
-        return 'maxHp' in foe ? blessings.strike(this, ball, foe, speed) : touchProp(this, ball, body as PropState, speed);
+        if (!('maxHp' in foe)) return touchProp(this, ball, body as PropState, speed);
+        if (foe.state !== 'digs' && untouched(this, foe)) return this.glance(foe, ball);
+        const before = foe.hp;
+        const bounces = blessings.strike(this, ball, foe, speed);
+        if (foe.hp < before) knocked(this, ball, foe);
+        return bounces;
       },
       wall: (ball, _, speed, kicked) => {
         if (kicked) {
-          this.climb.bus.emit({ type: 'sling', x: ball.x, y: ball.y, side: ball.x < 298 ? -1 : 1 });
+          this.climb.bus.emit({ type: 'sling', x: ball.x, y: ball.y, side: ball.x < this.size.centre ? -1 : 1 });
           this.climb.score(10);
           this.climb.glow(0.6);
           if (ball.slung < 4) this.shard(ball.x, ball.y, 1, 0.2);
@@ -152,7 +196,7 @@ export class Chamber {
     this.world.flipperPower = climb.stats.flippers;
     this.track = new RailTrack(this.shell.rail);
     const plain = waves.guardian ? LAIR : climb.rng.pick(LAYOUTS);
-    const layout = !waves.guardian && climb.rng.chance(0.5) ? flip(plain) : plain;
+    const layout = laid(!waves.guardian && climb.rng.chance(0.5) ? flip(plain) : plain, this.shell);
     this.layoutName = layout.name;
     this.props = makeProps(layout.props, () => this.nextId());
     for (const prop of this.props) this.world.bodies.add(prop);
@@ -162,6 +206,9 @@ export class Chamber {
     this.gummed = this.world.flippers.map(() => 0);
     this.boots = climb.relic('boot');
     this.hide = climb.boon('toad-gift');
+    this.anchors = climb.relic('anchor');
+    this.drums = this.listens();
+    this.flyAt = !waves.guardian && climb.rng.chance(0.3) ? climb.rng.range(12, 34) : -1;
     this.newBallWaiting();
   }
 
@@ -170,7 +217,7 @@ export class Chamber {
   }
 
   newBallWaiting(auto = false): void {
-    const ball = newBall(this.nextId(), 600, 1096, this.climb.stats.ball);
+    const ball = newBall(this.nextId(), ...this.size.launch, this.climb.stats.ball);
     ball.held = true;
     this.world.balls.push(ball);
     this.waiting = ball;
@@ -198,11 +245,10 @@ export class Chamber {
 
   tick(): void {
     this.time += TICK;
+    rhythmTick(this);
+    this.due();
     if (this.phase === 'quiet') this.quiet += TICK;
-    if (this.comboLeft > 0) {
-      this.comboLeft -= TICK;
-      if (this.comboLeft <= 0) this.combo = 0;
-    }
+    this.fade();
     this.world.spirit = 1 + Math.min(0.3, this.combo * 0.01);
     for (const key of ['safe', 'bulwark', 'drift', 'nudgeIn', 'tilted'] as const) this[key] = Math.max(0, this[key] - TICK);
     this.tilt = Math.max(0, this.tilt - 0.14 * TICK);
@@ -216,6 +262,52 @@ export class Chamber {
     missilesTick(this);
     dropsTick(this);
     propsTick(this);
+    flyTick(this);
+  }
+
+  /** Combos end by themselves. Where somebody hushes them they end sooner, with a choir they only grow quieter. */
+  private fade(): void {
+    if (this.comboLeft <= 0 || this.chant) return;
+    const hushed = this.foes.some((f) => f.kind.hushes && !f.gone && f.state !== 'digs');
+    this.comboLeft -= TICK * (hushed ? 2 : 1);
+    if (hushed) this.climb.glow(-3 * TICK);
+    if (this.comboLeft > 0) return;
+    this.combo = this.climb.relic('choir') && this.combo > 5 ? Math.floor(this.combo / 2) : 0;
+    if (this.combo) this.comboLeft = this.climb.stats.comboTime;
+  }
+
+  /** Lets something happen in a moment. */
+  soon(seconds: number, act: () => void): void {
+    this.later.push({ left: seconds, act });
+  }
+
+  private due(): void {
+    if (this.chant || !this.later.length) return;
+    for (const l of this.later) l.left -= TICK;
+    const now = this.later.filter((l) => l.left <= 0);
+    if (!now.length) return;
+    this.later = this.later.filter((l) => l.left > 0);
+    for (const l of now) l.act();
+  }
+
+  /** Whether somebody is there who cares for drumming. */
+  listens(): boolean {
+    const { climb } = this;
+    return climb.heroId === 'tambour' || (['hare-flip', 'ram-hare', 'owl-hare', 'toad-hare'] as const).some((id) => climb.boon(id) > 0);
+  }
+
+  drummed(x: number, y: number): void {
+    blessings.drummed(this, x, y);
+  }
+  thrownBack(): void {
+    blessings.answered(this);
+  }
+
+  /** It rings, but nobody is hurt. */
+  private glance(foe: Foe, ball: Ball): boolean {
+    if (foe.hurt > 0.2) this.climb.bus.emit({ type: 'glance', foe, x: (ball.x + foe.x) / 2, y: (ball.y + foe.y) / 2, broke: false });
+    foe.hurt = 0;
+    return true;
   }
 
   /** Opens or shuts the shrine. */
@@ -234,20 +326,24 @@ export class Chamber {
       if (flipper.pressed !== can) moved = true;
       flipper.pressed = can;
     });
-    if (moved && down) this.raised[side < 0 ? 0 : 1] = 0;
+    if (moved && down) {
+      this.raised[side < 0 ? 0 : 1] = 0;
+      drum(this, side);
+    }
     if (moved) this.climb.bus.emit({ type: 'flip', side, up: down });
   }
 
   /** The same button draws the plunger; letting go launches. */
   pull(down: boolean): boolean {
     if (!this.waiting) return false;
+    if (this.chant) return true;
     if (!down && this.drawing) launchBall(this, this.draw);
     this.drawing = down && this.waiting !== null;
     return true;
   }
 
   nudge(dx: number): void {
-    if (this.nudgeIn > 0 || this.tilted > 0 || this.phase === 'leaving') return;
+    if (this.chant || this.nudgeIn > 0 || this.tilted > 0 || this.phase === 'leaving') return;
     this.nudgeIn = 0.45;
     this.tilt += 0.36 * this.climb.stats.tilt;
     const lift = this.climb.boon('toad-nudge') ? 1.45 : 1;
@@ -268,10 +364,11 @@ export class Chamber {
   ability(): void {
     const { heroId, bus } = this.climb;
     bus.emit({ type: 'ability', hero: heroId });
-    if (heroId === 'warden') this.bulwark = 9;
+    if (heroId === 'tambour') this.chant = solo(this);
+    else if (heroId === 'warden') this.bulwark = 9;
     else if (heroId === 'fletcher') this.arrows += 12;
     else {
-      const from = this.world.balls.find((b) => !b.held && !b.ride) ?? { x: 298, y: 300 };
+      const from = this.world.balls.find((b) => !b.held && !b.ride) ?? { x: this.size.centre, y: 300 };
       this.addBall(from.x - 14, from.y - 8, -260, -420);
       this.addBall(from.x + 14, from.y - 8, 260, -420);
       this.safe = Math.max(this.safe, 4);
@@ -298,16 +395,25 @@ export class Chamber {
 
   /** A long run of hits lets the whole mountain ring. */
   private peal(tier: number): void {
-    const from = this.world.balls.find((b) => !b.held) ?? { x: 298, y: 600 };
+    const from = this.world.balls.find((b) => !b.held) ?? { x: this.size.centre, y: 600 };
     this.climb.bus.emit({ type: 'peal', tier, count: this.combo, x: from.x, y: from.y });
     this.climb.glow(5 + tier * 4);
     this.shard(from.x, from.y, Math.min(9, 3 + tier), 0.8);
-    if (tier > 0 && this.climb.hurt > 0) this.drops.push(heart(from.x, from.y));
+    this.climb.glow(50 * this.climb.relic('bellows'));
+    if (this.combo === 100 && !this.hundred) {
+      this.hundred = true;
+      this.climb.reward('hundred', this.size.seal[0], this.size.seal[1] - 48);
+    }
+    // Once in a chamber a long run is worth more than light.
+    if (tier > 1 && this.climb.hurt > SORE && !this.mended) {
+      this.mended = true;
+      this.drops.push(heart(from.x, from.y));
+    }
   }
 
   /** A level gained breaks out of the ball as light. */
   surge(): void {
-    const from = this.world.balls.find((b) => !b.held) ?? { x: 298, y: 700 };
+    const from = this.world.balls.find((b) => !b.held) ?? { x: this.size.centre, y: 700 };
     const r = 170;
     this.climb.bus.emit({ type: 'surge', x: from.x, y: from.y, r });
     for (const foe of this.living)
@@ -334,6 +440,8 @@ export class Chamber {
   harm(foe: Foe, amount: number, element: Element, direct = false, crit = false): void {
     if (foe.gone || foe.state === 'digs') return;
     let hurt = amount;
+    // Through a shut book, or a queen who is not impressed, hardly anything passes.
+    if (!direct && amount < 1e6 && untouched(this, foe)) hurt *= 0.25;
     if (foe.frozen > 0 || foe.chill > 0) {
       hurt *= 1 + this.climb.boon('owl-gift');
       if (element === 'storm') hurt *= 1 + this.climb.boon('ram-owl');
@@ -344,13 +452,19 @@ export class Chamber {
     foe.hp -= hurt;
     foe.taken += hurt;
     foe.hurt = 0;
+    // The shears need no second look.
+    if (!foe.kind.guardian && foe.hp > 0 && this.climb.relic('shears') && foe.hp < foe.maxHp / 6) foe.hp = 0;
     this.climb.tally(element, hurt);
     this.climb.bus.emit({ type: 'hit', foe, x: foe.x, y: foe.y, amount: hurt, crit, element, direct });
     if (foe.hp <= 0) this.fell(foe, element);
   }
 
   private fell(foe: Foe, element: Element): void {
-    if (foe.kind.rises && !foe.risen) {
+    const kept =
+      !foe.named &&
+      !foe.kind.guardian &&
+      this.foes.some((f) => f.named === 'sexton' && !f.gone && Math.hypot(f.x - foe.x, f.y - foe.y) < 270);
+    if ((foe.kind.rises || kept) && !foe.risen) {
       foe.risen = true;
       foe.state = 'lies';
       foe.t = 0;

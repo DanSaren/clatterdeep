@@ -1,9 +1,11 @@
 import type { Ball } from '../physics/ball.ts';
 import type { BeastId, BoonId } from './content/boons.ts';
+import type { Rarity } from './content/rarity.ts';
 import type { RelicId } from './content/relics.ts';
+import type { SecretId } from './content/secrets.ts';
 import type { Drop, Foe, Gate, PropState } from './entities.ts';
 
-export type Element = 'iron' | 'storm' | 'fire' | 'frost' | 'moss' | 'arrow' | 'rune' | 'lamp';
+export type Element = 'iron' | 'storm' | 'fire' | 'frost' | 'moss' | 'arrow' | 'rune' | 'lamp' | 'beat';
 
 /** What happened. Pictures, sounds and words each make of it what they like. */
 export type GameEvent =
@@ -29,7 +31,17 @@ export type GameEvent =
   | { type: 'wall'; x: number; y: number; speed: number }
   | { type: 'flip'; side: number; up: boolean }
   | { type: 'shot'; ball: Ball; speed: number; clean: boolean }
-  | { type: 'parry'; x: number; wide: boolean }
+  | { type: 'parry'; x: number; wide: boolean; note: boolean }
+  | { type: 'chant'; foe: Foe | null; seconds: number }
+  | { type: 'call'; foe: Foe | null; side: -1 | 1 | 2; step: number }
+  | { type: 'missed'; x: number }
+  | { type: 'sung'; foe: Foe | null; hits: number; of: number }
+  | { type: 'drum'; side: -1 | 1; count: number; x: number; y: number }
+  | { type: 'named'; foe: Foe }
+  | { type: 'escaped'; foe: Foe }
+  | { type: 'moved'; foe: Foe; x: number; y: number }
+  | { type: 'grab'; foe: Foe; ball: Ball }
+  | { type: 'fly'; x: number; y: number }
   | { type: 'brace'; x: number }
   | { type: 'peal'; tier: number; count: number; x: number; y: number }
   | { type: 'surge'; x: number; y: number; r: number }
@@ -48,8 +60,8 @@ export type GameEvent =
   | { type: 'gather'; drop: Drop }
   | { type: 'level'; level: number }
   | { type: 'relic'; relic: RelicId; x: number; y: number }
-  | { type: 'blessed'; boon: BoonId; beast: BeastId }
-  | { type: 'secret' }
+  | { type: 'blessed'; boon: BoonId; beast: BeastId; rarity: Rarity }
+  | { type: 'secret'; id: SecretId }
   | { type: 'ability'; hero: string }
   | { type: 'ready' }
   | { type: 'nudge'; dx: number; dy: number }

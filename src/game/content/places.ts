@@ -1,46 +1,84 @@
-import type { Layout, Prop, PropKind } from '../tables/shape.ts';
-import type { ShellId } from '../tables/shells.ts';
+import type { Layout, PlaceId, Prop, PropKind, Shell } from '../tables/shape.ts';
+import type { TableId } from '../tables/shells.ts';
 import type { FoeId } from './foes.ts';
 
 export interface Place {
-  readonly id: ShellId;
+  readonly id: PlaceId;
   readonly name: string;
   readonly line: string;
   /** In order of appearance: later ones wait for later chambers. */
   readonly foes: readonly FoeId[];
   readonly guardian: FoeId;
+  /** The table of its first chambers and of its guardian, and another one in between. */
+  readonly tables: readonly [TableId, TableId];
+  /** Seconds between two beats: its music, its chants and every drummer keep to it. */
+  readonly beat: number;
 }
 
-export const PLACES: readonly Place[] = [
-  {
+export const PLACES: Record<PlaceId, Place> = {
+  moss: {
     id: 'moss',
     name: 'The Mosshollow',
     line: 'Roots above, water below, and something in between.',
     foes: ['burrkin', 'glimmoth', 'shellback', 'puffcap'],
     guardian: 'gnarl',
+    tables: ['moss', 'rootshaft'],
+    beat: 0.45,
   },
-  {
+  library: {
+    id: 'library',
+    name: 'The Sunken Library',
+    line: 'Every book in it is overdue.',
+    foes: ['inkling', 'pagewing', 'tomeling', 'shushling'],
+    guardian: 'bookwyrm',
+    tables: ['library', 'reading'],
+    beat: 0.42,
+  },
+  garden: {
+    id: 'garden',
+    name: 'The Moonlit Garden',
+    line: 'Nobody waters it. It drinks on its own.',
+    foes: ['thornling', 'humblewick', 'snapjaw', 'lullabell'],
+    guardian: 'rosamund',
+    tables: ['garden', 'walk'],
+    beat: 0.4,
+  },
+  forge: {
     id: 'forge',
     name: 'The Sleepless Forge',
     line: 'The dwarves left. The fires did not.',
     foes: ['cinderling', 'keggit', 'gobsmith', 'wheezer'],
     guardian: 'maw',
+    tables: ['forge', 'casting'],
+    beat: 0.37,
   },
-  {
+  frost: {
     id: 'frost',
     name: 'The Bell Summit',
     line: 'It has been the same night up here for years.',
     foes: ['rimeling', 'sleetwing', 'barrowman', 'candlewidow'],
     guardian: 'belleater',
+    tables: ['frost', 'stair'],
+    beat: 0.53,
   },
-];
+};
+export const PLACE_LIST: readonly Place[] = Object.values(PLACES);
 
-/** Chambers in a place, the guardian's included. */
+/** Chambers in a place, the guardian's included, and places in a climb. */
 export const CHAMBERS = 5;
+export const LEGS = 4;
+export const STAGES = LEGS * CHAMBERS;
+
+/** Where the way leads on from here: up through the middle there is a choice, the ends are always the same. */
+export function onward(route: readonly PlaceId[]): readonly PlaceId[] {
+  if (route.length === LEGS - 1) return ['frost'];
+  const open: PlaceId[] = route.length === 1 ? ['library', 'garden'] : ['forge', 'library', 'garden'];
+  return open.filter((id) => !route.includes(id));
+}
 
 const at = (kind: PropKind, ...points: (readonly [number, number])[]): Prop[] => points.map(([x, y]) => ({ kind, x, y }));
 
-/** Every layout fits every table, and every layout may be turned left for right. */
+/** Written for the smallest table. Every layout fits every table, and may be turned left for right. */
 export const LAYOUTS: readonly Layout[] = [
   {
     name: 'ring',
@@ -75,6 +113,22 @@ export const LAYOUTS: readonly Layout[] = [
       ...at('chest', [140, 560]),
     ],
   },
+  {
+    name: 'diamond',
+    props: [
+      ...at('bumper', [298, 430], [236, 520], [360, 520], [298, 610]),
+      ...at('chest', [138, 690]),
+      ...at('torch', [150, 540], [446, 540]),
+    ],
+  },
+  {
+    name: 'gauntlet',
+    props: [
+      ...at('bumper', [150, 470], [446, 470], [220, 590], [376, 590]),
+      ...at('rune', [262, 440], [298, 420], [334, 440]),
+      ...at('crack', [298, 700]),
+    ],
+  },
 ];
 
 export const LAIR: Layout = {
@@ -83,3 +137,9 @@ export const LAIR: Layout = {
 };
 
 export const flip = (layout: Layout): Layout => ({ name: layout.name, props: layout.props.map((p) => ({ ...p, x: 596 - p.x })) });
+
+/** A layout set down on a table, together with what always stands there. */
+export const laid = (layout: Layout, shell: Shell): Layout => ({
+  name: layout.name,
+  props: [...shell.extras, ...layout.props.map((p) => ({ ...p, x: p.x + shell.size.dx / 2, y: p.y + shell.size.dy * 0.9 }))],
+});

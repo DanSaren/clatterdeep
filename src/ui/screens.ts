@@ -1,18 +1,21 @@
 import { FOES } from '../game/content/foes.ts';
 import { HEROES, heroOf } from '../game/content/heroes.ts';
-import { PLACES } from '../game/content/places.ts';
+import { NAMED_LIST } from '../game/content/named.ts';
+import { CHAMBERS, PLACE_LIST, PLACES, STAGES } from '../game/content/places.ts';
 import { RARITY_NAME } from '../game/content/rarity.ts';
-import { RELIC_LIST } from '../game/content/relics.ts';
+import { RELIC_LIST, RELICS } from '../game/content/relics.ts';
+import { SECRETS } from '../game/content/secrets.ts';
 import { ROW_NEEDS, TALENTS, type Talent } from '../game/content/talents.ts';
 import type { Element } from '../game/events.ts';
 import { type Best, type Profile, TOLLS } from '../game/profile.ts';
-import type { Tale } from '../game/run.ts';
+import type { Run, Saved, Tale } from '../game/run.ts';
 import { keyName } from '../platform/input.ts';
 import { isNative, quit, toggleFullscreen } from '../platform/native.ts';
 import { type Action, DEFAULT_KEYS, type Settings } from '../platform/store.ts';
 import { assetUrl } from '../render/assets.ts';
 import { h } from './dom.ts';
 import { foePicture } from './foepicture.ts';
+import { boonTip } from './hud.ts';
 import { icon } from './icon.ts';
 import { ballPortrait } from './portrait.ts';
 
@@ -20,10 +23,13 @@ import { ballPortrait } from './portrait.ts';
 export interface Host {
   readonly profile: Profile;
   readonly settings: Settings;
+  readonly left: Saved | null;
   save(): void;
   changed(): void;
   click(): void;
   climb(): void;
+  /** Takes up the climb that was left. */
+  goOn(): void;
   title(): void;
   resume(): void;
   open(screen: HTMLElement): void;
@@ -99,6 +105,8 @@ export function titleScreen(host: Host): HTMLElement {
         ...TOLLS.slice(0, profile.tolls + 1).map((text, i) => h('option', { value: i, selected: i === profile.toll }, `${i}. ${text}`)),
       ),
     );
+  const { left } = host;
+  const where = left && PLACES[left.counts.route.at(-1) ?? 'moss'].name.replace('The ', 'the ');
   return h(
     'div.screen.title',
     {},
@@ -110,7 +118,14 @@ export function titleScreen(host: Host): HTMLElement {
       heroes,
       about,
       toll,
-      button(host, 'Climb', () => host.climb(), 'big.main'),
+      left &&
+        h(
+          'div.begun',
+          {},
+          button(host, 'Climb on', () => host.goOn(), 'big.main'),
+          h('small', {}, `${heroOf(left.hero).name}, chamber ${left.counts.stage + 1} of ${STAGES}, in ${where}`),
+        ),
+      button(host, left ? 'Begin anew' : 'Climb', () => host.climb(), left ? 'plain' : 'big.main'),
     ),
     h(
       'nav',
@@ -174,7 +189,7 @@ function page(host: Host, title: string, line: string, body: (HTMLElement | fals
 
 export function bookScreen(host: Host): HTMLElement {
   const { profile } = host;
-  const foes = PLACES.map((place) =>
+  const foes = PLACE_LIST.map((place) =>
     h(
       'section',
       {},
@@ -193,6 +208,42 @@ export function bookScreen(host: Host): HTMLElement {
           );
         }),
       ),
+    ),
+  );
+  const named = h(
+    'section',
+    {},
+    h('h3', {}, `The named: ${NAMED_LIST.filter((n) => profile.named[n.id]).length} of ${NAMED_LIST.length}`),
+    h(
+      'div.foes',
+      {},
+      ...NAMED_LIST.map((n) => {
+        const met = profile.named[n.id] ?? 0;
+        const place = PLACE_LIST.find((p) => p.foes.includes(n.body)) ?? PLACES.moss;
+        const home = n.home ? PLACES[n.home].name : 'Anywhere';
+        return h(
+          `figure${met ? '' : '.unknown'}` as 'figure',
+          { 'data-tip': met ? `${n.name}\n${n.title}, ${home}\n${n.rule}\n${n.lore}` : `Not felled yet\n${home}` },
+          foePicture(place.id, n.body, 104, n.hue),
+          h('figcaption', {}, met ? n.name : '?'),
+        );
+      }),
+    ),
+  );
+  const secrets = h(
+    'section',
+    {},
+    h('h3', {}, `Secrets: ${profile.secrets.length} of ${SECRETS.length}`),
+    h(
+      'dl.secrets',
+      {},
+      ...SECRETS.flatMap((x) => {
+        const known = profile.secrets.includes(x.id);
+        return [
+          h(`dt${known ? '.known' : ''}` as 'dt', {}, known ? x.name : '?'),
+          h(`dd${known ? '.known' : ''}` as 'dd', {}, known ? x.truth : x.hint),
+        ];
+      }),
     ),
   );
   const relics = h(
@@ -232,7 +283,7 @@ export function bookScreen(host: Host): HTMLElement {
     host,
     'The Book',
     `${profile.climbs} ${profile.climbs === 1 ? 'climb' : 'climbs'}, ${profile.wins} ${profile.wins === 1 ? 'bell' : 'bells'} rung.`,
-    [h('div.scroll', {}, ...foes, relics, best)],
+    [h('div.scroll', {}, ...foes, named, relics, secrets, best)],
   );
 }
 
@@ -265,11 +316,11 @@ export function settingsScreen(host: Host, back: () => void): HTMLElement {
         },
       }),
     );
-  const toggle = (label: string, key: 'shaking' | 'numbers') =>
+  const toggle = (label: string, key: 'shaking' | 'numbers' | 'calm' | 'launches' | 'ease' | 'scenery', about = '') =>
     h(
       'label.line',
       {},
-      h('span', {}, label),
+      h('span', {}, label, about && h('small', {}, about)),
       h('input', {
         type: 'checkbox',
         checked: settings[key],
@@ -323,6 +374,10 @@ export function settingsScreen(host: Host, back: () => void): HTMLElement {
         slider('Music', 'music'),
         toggle('Shake the table', 'shaking'),
         toggle('Show damage', 'numbers'),
+        toggle('Softer light', 'calm', 'Fewer and gentler flashes'),
+        toggle('Moving scenery', 'scenery', 'Stops by itself where the machine is too slow for it'),
+        toggle('Launch by itself', 'launches', 'The plunger lets go after a moment'),
+        toggle('More time in every rhythm', 'ease', 'A wider moment to answer blows and chants'),
         h('div.line', {}, h('span', {}, 'Fullscreen'), h('button.key', { onclick: () => toggleFullscreen() }, 'Switch')),
         h('h3', {}, 'Keys'),
         keys,
@@ -348,17 +403,58 @@ export function settingsScreen(host: Host, back: () => void): HTMLElement {
   );
 }
 
-export function pauseScreen(host: Host, giveUp: () => void): HTMLElement {
+/** Ways out of a climb. */
+interface Exits {
+  end(): void;
+  leave(): void;
+}
+
+export function pauseScreen(host: Host, run: Run, exits: Exits): HTMLElement {
+  const line = (image: HTMLElement, tone: string, words: string): HTMLElement => {
+    const [name, ...rest] = words.split('\n');
+    return h(`li.${tone}` as 'li', {}, image, h('span', {}, h('b', {}, name), ...rest.map((x) => h('small', {}, x))));
+  };
+  const boons = [...run.pack.boons].map(([id, held]) => line(icon(id, 40), held.rarity, boonTip(run, id)));
+  const relics = [...run.pack.relics].map(([id, count]) => {
+    const r = RELICS[id];
+    return line(icon(`relic-${id}`, 40), r.rarity, `${r.name}${count > 1 ? `, ${count} of them` : ''}\n${r.text}`);
+  });
+  const again = () => host.open(pauseScreen(host, run, exits));
   return h(
     'div.screen.pause',
     {},
     h(
-      'div.panel.small',
+      'div.panel.sheet',
       {},
-      h('h1', {}, 'A breather'),
-      button(host, 'Climb on', () => host.resume(), 'big.main'),
-      button(host, 'Settings', () => host.open(settingsScreen(host, () => host.open(pauseScreen(host, giveUp))))),
-      button(host, 'End this climb', giveUp),
+      h(
+        'header',
+        {},
+        h('h1', {}, 'A breather'),
+        h(
+          'p',
+          {},
+          `${run.place.name}, chamber ${(run.stage % CHAMBERS) + 1} of ${CHAMBERS}. ${run.hero.ability.name}: ${run.hero.ability.text}`,
+        ),
+      ),
+      h(
+        'div.scroll.carry',
+        {},
+        h(
+          'section',
+          {},
+          h('h3', {}, 'Blessings'),
+          boons.length ? h('ul', {}, ...boons) : h('p', {}, 'None yet. The shrine lights up when you gain a level.'),
+        ),
+        h('section', {}, h('h3', {}, 'Relics'), relics.length ? h('ul', {}, ...relics) : h('p', {}, 'Empty pockets.')),
+      ),
+      h(
+        'footer',
+        {},
+        button(host, 'Climb on', () => host.resume(), 'big.main'),
+        button(host, 'Settings', () => host.open(settingsScreen(host, again))),
+        button(host, 'Leave for later', exits.leave),
+        button(host, 'End this climb', exits.end, 'plain'),
+      ),
     ),
   );
 }
@@ -371,6 +467,7 @@ const ELEMENTS: Record<Element, string> = {
   moss: 'Spores',
   arrow: 'Arrows',
   lamp: 'Lamplight',
+  beat: 'Drums',
   rune: 'Runes',
 };
 const EPITAPHS = [
@@ -411,10 +508,11 @@ export function endScreen(host: Host, tale: Tale, news: string[]): HTMLElement {
           {},
           ...[
             ['Score', tale.score.toLocaleString('en') + (best ? ', your best' : '')],
-            ['Came as far as', tale.won ? 'The summit' : `Chamber ${tale.stage + 1} of 15`],
+            ['Came as far as', tale.won ? 'The summit' : `Chamber ${tale.stage + 1} of ${STAGES}`],
             ['Time', clock(tale.seconds)],
             ['Foes felled', `${tale.felled}`],
             ['Longest combo', `${tale.combo}`],
+            ...(tale.named.length ? [['Named', tale.named.map((id) => NAMED_LIST.find((n) => n.id === id)?.name).join(', ')]] : []),
           ].flatMap(([k, v]) => [h('dt', {}, k), h('dd', {}, v)]),
         ),
         h(

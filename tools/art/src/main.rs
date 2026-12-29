@@ -3,8 +3,10 @@ mod decor;
 mod export;
 mod foes;
 mod image;
+mod life;
 mod math;
 mod paint;
+mod people;
 mod props;
 mod relics;
 mod render;
@@ -21,8 +23,8 @@ fn tables() -> table::Tables {
     serde_json::from_str(&std::fs::read_to_string("tables.json").expect("run `npm run art` from the project")).unwrap()
 }
 
-fn table_view(theme: &table::Theme, scale: f32, samples: u32) -> View {
-    View { tilt: table::TILT, scale, frame: table::FRAME, samples, ground: false, outline: 0.75, mood: theme.mood, only_lamp: None }
+fn table_view(theme: &table::Theme, shell: &table::Shell, scale: f32, samples: u32) -> View {
+    View { tilt: table::TILT, scale, frame: shell.frame(), samples, ground: false, outline: 0.75, mood: theme.mood, only_lamp: None }
 }
 
 /// Pixels to a unit in everything that ends up in the game.
@@ -35,34 +37,39 @@ fn group(name: &str) -> Vec<Item> {
     let mut out: Vec<Item> = Vec::new();
     match name {
         "foes" => {
-            for k in foes::ALL {
+            for k in foes::ALL.into_iter().skip(12) {
                 out.push((k.name.into(), (k.build)(0.1, 0.), 42.));
                 out.push((k.name.into(), (k.build)(0.6, 1.), 42.));
             }
         }
         "guardians" => {
-            for k in foes::GUARDIANS {
+            for k in foes::GUARDIANS.into_iter().skip(3) {
                 out.push((k.name.into(), (k.build)(0.1, 0.), 100.));
                 out.push((k.name.into(), (k.build)(0.6, 1.), 100.));
             }
         }
         "relics" => {
-            for name in relics::RELICS {
+            for name in relics::PLACES {
+                out.push((name.into(), relics::place(name), 32.));
+            }
+            for name in relics::RELICS.into_iter().skip(22) {
                 out.push((name.into(), relics::relic(name), 32.));
             }
             for slot in relics::SLOTS {
-                out.push((slot.into(), relics::boon(relics::SLOTS.iter().position(|s| *s == slot).unwrap() % 4, slot), 32.));
+                out.push((slot.into(), relics::boon(4, slot), 32.));
             }
             out.push(("duo".into(), relics::duo(0, 1), 32.));
             out.push(("duo".into(), relics::duo(2, 3), 32.));
         }
         "beasts" => {
-            for (n, m) in [("ram", beasts::ram()), ("vixen", beasts::vixen()), ("owl", beasts::owl()), ("toad", beasts::toad()), ("magpie", beasts::magpie())] {
+            for (n, m) in [("ram", beasts::ram()), ("vixen", beasts::vixen()), ("owl", beasts::owl()), ("toad", beasts::toad()), ("hare", beasts::hare())] {
                 out.push((n.into(), m, 74.));
             }
         }
         _ => {
-            for id in ["moss", "forge", "frost"] {
+            for id in ["moss", "library", "garden", "forge", "frost"] {
+                out.push(("critter".into(), life::critter(id, 0.), 42.));
+                out.push(("critter".into(), life::critter(id, 1.), 42.));
                 out.push(("bumper".into(), props::bumper(id, 0.), 42.));
                 out.push(("bumper".into(), props::bumper(id, 1.), 42.));
                 out.push(("door".into(), props::door(id), 42.));
@@ -119,7 +126,7 @@ fn main() {
             let tables = tables();
             let shell = tables.shells.iter().find(|s| s.id == word(1)).expect("no such table");
             let (model, theme) = table::build(shell, &tables);
-            let view = table_view(&theme, word(3).parse().unwrap_or(1.), 1);
+            let view = table_view(&theme, shell, word(3).parse().unwrap_or(1.), 1);
             let mut base = Bitmap::from(&render(&model, view));
             let rail = render(&table::track(shell, &theme), View { ..view });
             base.over(&Bitmap::from(&rail), 0, 0);
@@ -152,7 +159,7 @@ fn main() {
             let shell = tables.shells.iter().find(|s| s.id == word(1)).expect("no such table");
             let out = PathBuf::from(word(2));
             let (model, theme) = table::build(shell, &tables);
-            let view = table_view(&theme, SCALE, 2);
+            let view = table_view(&theme, shell, SCALE, 2);
             let base = render(&model, view);
             Bitmap::from(&base).save(&out.join(format!("table-{}.png", shell.id)));
             // Half size is plenty for deciding what hides behind what.
@@ -175,6 +182,7 @@ fn main() {
             let sprites = export::group(word(1));
             image::write_sheet(sprites, SCALE, 2048, &out.join(format!("{}.png", word(1))), &out.join(format!("{}.json", word(1))));
         }
+        "flank" => export::flank(word(1), &PathBuf::from(word(2))),
         "sign" => export::sign(&PathBuf::from(word(1))),
         "title" => export::title(&PathBuf::from(word(1))),
         "interface" => export::interface(&PathBuf::from(word(1))),

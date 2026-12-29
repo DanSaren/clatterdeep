@@ -31,7 +31,7 @@
   display: grid;
   justify-items: center;
   gap: 12px;
-  width: min(580px, 96vw);
+  width: min(720px, 96vw);
 }
 .heroes {
   display: flex;
@@ -325,5 +325,79 @@
   }
   .pick {
     width: 108px;
+  }
+}
+
+/* A climb that was left in the middle. */
+.begun {
+  display: grid;
+  justify-items: center;
+  gap: 2px;
+}
+.begun small {
+  font-size: 17px;
+  color: var(--soft);
+}
+.line small {
+  display: block;
+  font-size: 15px;
+  line-height: 1.1;
+  color: var(--soft);
+}
+
+.secrets {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 5px 18px;
+}
+.secrets :is(dt, dd) {
+  margin: 0;
+  color: var(--soft);
+  font-style: italic;
+}
+.secrets .known {
+  color: var(--ink);
+  font-style: normal;
+}
+.secrets dt.known {
+  color: var(--brass);
+  font-weight: 600;
+}
+
+/* Everything carried, in words. */
+.pause .sheet {
+  width: min(980px, 96vw);
+}
+.carry {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0 30px;
+}
+.carry ul {
+  display: grid;
+  gap: 8px;
+  padding: 0;
+  list-style: none;
+}
+.carry li {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+}
+.carry b,
+.carry small {
+  display: block;
+}
+.carry small {
+  font-size: 16px;
+  line-height: 1.2;
+  color: var(--soft);
+}
+.carry small:last-child {
+  color: var(--ink);
+}
+@media (max-width: 760px) {
+  .carry {
+    grid-template-columns: 1fr;
   }
 }

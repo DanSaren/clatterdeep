@@ -1,5 +1,5 @@
 import { BEASTS, BOONS, type BoonId, SLOT_NAME } from '../game/content/boons.ts';
-import { CHAMBERS } from '../game/content/places.ts';
+import { CHAMBERS, LEGS, PLACES } from '../game/content/places.ts';
 import { RARITY_NAME } from '../game/content/rarity.ts';
 import { RELICS } from '../game/content/relics.ts';
 import { type Run, sparksFor } from '../game/run.ts';
@@ -25,7 +25,8 @@ export const boonTip = (run: Run, id: BoonId): string => {
   if (!held) return boon.name;
   const from = boon.beasts.map((b) => BEASTS[b].name).join(' and ');
   const rank = boon.slot === 'pact' ? 'Pact' : `${RARITY_NAME[held.rarity]}, level ${held.level}`;
-  return `${boon.name}\n${from} · ${SLOT_NAME[boon.slot]} · ${rank}\n${boon.text(worth(id, held, run.hero))}`;
+  const kind = boon.slot === 'pact' ? '' : `${SLOT_NAME[boon.slot]} · `;
+  return `${boon.name}\n${from} · ${kind}${rank}\n${boon.text(worth(id, held, run.hero))}`;
 };
 
 /** The two panels beside the table, and the life of a guardian above it. */
@@ -44,6 +45,7 @@ export class Hud {
   private readonly belt = h('div.belt');
   private readonly gifts = h('div.gifts');
   private readonly place = h('h2');
+  private readonly route = h('div.route');
   private readonly way = h('div.way');
   private readonly deep = h('p.deep');
   private readonly dread = h('div.bar.dread');
@@ -73,7 +75,7 @@ export class Hud {
       h('section.panel.blessings', {}, h('h3', {}, 'Blessings'), this.belt, this.gifts),
     );
     this.right.append(
-      h('section.panel.place', {}, this.place, this.way, this.deep, this.dread),
+      h('section.panel.place', {}, this.place, this.route, this.way, this.deep, this.dread),
       h('section.panel.score', {}, this.points, this.combo),
       h('section.panel.pack', {}, h('h3', {}, 'Relics'), this.relics),
     );
@@ -131,6 +133,18 @@ export class Hud {
     this.portrait.replaceChildren(ballPortrait(run.hero.skin, 92));
     setText(this.place, run.place.name);
     const step = run.stage % CHAMBERS;
+    const leg = Math.floor(run.stage / CHAMBERS);
+    // Where the climb has been, where it is, and that the summit waits at the end.
+    this.route.replaceChildren(
+      ...Array.from({ length: LEGS }, (_, i) => {
+        const id = run.route[i] ?? (i === LEGS - 1 ? 'frost' : null);
+        return h(
+          `span.leg${i < leg ? '.done' : i === leg ? '.now' : ''}` as 'span',
+          { 'data-tip': id ? `${PLACES[id].name}\n${PLACES[id].line}` : 'Not chosen yet\nThe guardian before it keeps two doors.' },
+          id ? icon(`place-${id}`, 40) : '?',
+        );
+      }),
+    );
     this.way.replaceChildren(
       ...Array.from({ length: CHAMBERS }, (_, i) =>
         h(`i.${i < step ? 'done' : i === step ? 'now' : 'ahead'}${i === CHAMBERS - 1 ? '.lair' : ''}` as 'i'),

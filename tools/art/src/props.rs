@@ -47,6 +47,28 @@ pub fn bumper(id: &str, hit: f32) -> Model {
             }
             m.add(post(v(0., 0., 7. + 19. * sink), 5., 6., 4., 1.5), brass());
         }
+        "library" => {
+            // A globe of somewhere else.
+            m.add(post(O, 6., 18., 16., 2.), oak());
+            m.add(ring(v(0., 0., 6.), 16., 2.2), brass());
+            let at = v(0., 0., 8. + 11. * sink);
+            let (sea, land) = (skin(0x103048, 0x2c7c98, 0xa8ecf4).gloss(1.3).lit(hit * 0.8), skin(0x5a3c10, 0xd8a840, 0xfff0a8).gloss(0.8).lit(hit));
+            m.picked(egg(at, v(15.4 * wide, 15.4 * wide, 14.4 * sink)), sea, move |p, _| if fbm(p / 9. + v(3., 7., 1.), 3) > 0.52 { land } else { sea });
+            m.add(ring(O, 16.6 * wide, 1.7).rx(64.).at(at), brass());
+            m.add(ball(at + v(0., 0., 14.6 * sink), 2.6), brass());
+        }
+        "garden" => {
+            // A bud on a cushion of leaves, with the moon inside.
+            let leaf = moss(0x143a34, 0x34806c, 0xa8ecc0);
+            for i in 0..7 {
+                m.add(egg(v(0., 13., 0.), v(6.6, 9.4, 2.)).rx(-10.).rz(i as f32 * 51.4).at(v(0., 0., 4.)), leaf);
+            }
+            m.add(egg(v(0., 0., 7. + 7. * sink), v(11., 11., 11. * sink)), glow(0xffe6a0, 0.9 + hit * 1.8));
+            for i in 0..6 {
+                let petal = cloth(0x5a1448, 0xd04c98, 0xffc0e0).lit(0.12 + hit * 0.9);
+                m.add(egg(v(0., 9.6 * wide, 3.), v(7.6, 4.2, 12.6 * sink)).rx(-(6. + hit * 16.)).rz(i as f32 * 60.).at(v(0., 0., 9.)), petal);
+            }
+        }
         _ => {
             m.add(post(O, 8., 19., 17., 2.5).rough(0.7, 6.), stone(0x3c4864, 0x7c8eaa, 0xd4e0ea));
             m.add(ring(v(0., 0., 8.), 15.5, 2.4), metal(0x3a4660, 0x90a2bc, 0xf0f8ff));
@@ -191,10 +213,14 @@ pub fn door(id: &str) -> Model {
             m.add(ring(O, 5., 1.4).rx(90.).at(v(0., 4.6, 21.)), brass());
         }
         _ => {
-            let planks = if id == "moss" { oak() } else { wood(0x2c2430, 0x6a5660, 0xb0a09c) };
+            let planks = match id {
+                "moss" | "library" => oak(),
+                "garden" => wood(0x3c3854, 0x8c84a8, 0xe0d8f0),
+                _ => wood(0x2c2430, 0x6a5660, 0xb0a09c),
+            };
             let grooves = custom(v(0., 0., 30.), 45., |p| (((p.x / 9.).fract() + 1.).fract() - 0.5).abs() * 9. - 0.7);
             m.add(slab.cut(grooves.keep(block(v(0., 4., 30.), v(40., 3., 40.), 0.))), planks);
-            let band = if id == "moss" { iron() } else { metal(0x3a4660, 0x90a2bc, 0xf0f8ff) };
+            let band = if id == "moss" || id == "library" { iron() } else { metal(0x3a4660, 0x90a2bc, 0xf0f8ff) };
             for z in [9., 35.] {
                 m.add(limb(v(-half + 2., 3., z), v(half - 10., 3.2, z), 1.9, 1.2), band);
             }
@@ -271,6 +297,15 @@ pub fn shot(id: &str) -> Model {
         }
         "forge" => {
             m.add(ball(at, 5.4).rough(1.3, 3.), glow(0xff8a2c, 2.));
+        }
+        "library" => {
+            m.add(ball(at, 5.4).rough(1.2, 3.), skin(0x140c3c, 0x5c48d0, 0xd0c4ff).gloss(1.6).lit(0.4));
+        }
+        "garden" => {
+            for i in 0..5 {
+                m.add(egg(v(0., 4.4, 0.), v(3., 4.6, 2.)).rz(i as f32 * 72.).at(at), cloth(0x5a1448, 0xe060a8, 0xffd0e8).lit(0.6));
+            }
+            m.add(ball(at, 2.8), glow(0xfff0a0, 1.6));
         }
         _ => {
             m.put(&crate::decor::shards(9., ice(0x2464a8, 0x74c4f8, 0xf0fcff).lit(0.5), 3), v(0., 0., 5.));

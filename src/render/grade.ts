@@ -1,4 +1,4 @@
-import { SHELLS, type ShellId } from '../game/tables/shells.ts';
+import type { PlaceId, Shell } from '../game/tables/shape.ts';
 import type { Depth } from './assets.ts';
 import { COS, px, py, SIN } from './view.ts';
 
@@ -6,15 +6,17 @@ import { COS, px, py, SIN } from './view.ts';
 const FINE = 1 / 64;
 
 /** How far each place's floor steps back, so that whatever stands on it stands out. */
-const FLOOR: Record<ShellId, { readonly gain: number; readonly tint: readonly [number, number, number] }> = {
+const FLOOR: Record<PlaceId, { readonly gain: number; readonly tint: readonly [number, number, number] }> = {
   moss: { gain: 0.54, tint: [0.92, 1, 1.1] },
   forge: { gain: 0.6, tint: [1, 0.94, 1.06] },
   frost: { gain: 0.4, tint: [0.84, 0.94, 1.14] },
+  library: { gain: 0.5, tint: [0.94, 0.92, 1.2] },
+  garden: { gain: 0.42, tint: [0.9, 0.9, 1.16] },
 };
 /** The mountain around the table is only a frame. */
-const OUTSIDE: Record<ShellId, number> = { moss: 0.62, forge: 0.66, frost: 0.44 };
+const OUTSIDE: Record<PlaceId, number> = { moss: 0.62, forge: 0.66, frost: 0.44, library: 0.66, garden: 0.68 };
 /** Walls and rails keep their light: they are what the ball answers to. */
-const WALLS: Record<ShellId, number> = { moss: 0.98, forge: 1.04, frost: 0.76 };
+const WALLS: Record<PlaceId, number> = { moss: 0.98, forge: 1.04, frost: 0.76, library: 1.02, garden: 0.82 };
 
 const step = (lo: number, hi: number, v: number): number => {
   const t = Math.min(1, Math.max(0, (v - lo) / (hi - lo)));
@@ -22,7 +24,7 @@ const step = (lo: number, hi: number, v: number): number => {
 };
 
 /** The playing field as white on nothing, a little soft at the edge. */
-function field(id: ShellId, width: number, height: number, scale: number): Uint8ClampedArray {
+function field(shell: Shell, width: number, height: number, scale: number): Uint8ClampedArray {
   const canvas = document.createElement('canvas');
   // A quarter of the size is plenty for a soft edge.
   canvas.width = Math.ceil(width / 4);
@@ -30,12 +32,12 @@ function field(id: ShellId, width: number, height: number, scale: number): Uint8
   const ctx = canvas.getContext('2d') as CanvasRenderingContext2D;
   const k = scale / 4;
   ctx.beginPath();
-  for (const [x, y] of SHELLS[id].bounds) ctx.lineTo(px(x) * k, py(y) * k);
+  for (const [x, y] of shell.bounds) ctx.lineTo(px(x) * k, py(y) * k);
   ctx.closePath();
   ctx.fillStyle = '#fff';
   ctx.fill();
   // The wall at the head of the table, with its doors, belongs to the field too.
-  ctx.fillRect(px(140) * k, 50 * k, 316 * k, (py(120) - 50) * k);
+  ctx.fillRect(px(shell.size.centre - 158) * k, 50 * k, 316 * k, (py(120) - 50) * k);
   const whole = document.createElement('canvas');
   whole.width = width;
   whole.height = height;
@@ -49,12 +51,13 @@ function field(id: ShellId, width: number, height: number, scale: number): Uint8
  * Sets the light on a table: the floor goes dark, cool and quiet, the walls stay as they were painted,
  * and the mountain around it sinks into the night. Done once for each size of the screen.
  */
-export function gradeTable(id: ShellId, canvas: HTMLCanvasElement, depth: Depth, scale: number): void {
+export function gradeTable(shell: Shell, canvas: HTMLCanvasElement, depth: Depth, scale: number): void {
+  const id = shell.place;
   const ctx = canvas.getContext('2d') as CanvasRenderingContext2D;
   const { width, height } = canvas;
   const image = ctx.getImageData(0, 0, width, height);
   const { data } = image;
-  const inside = field(id, width, height, scale);
+  const inside = field(shell, width, height, scale);
   const { gain, tint } = FLOOR[id];
   const [outer, wall] = [OUTSIDE[id], WALLS[id]];
   // The middle grey the cracks of the floor are drawn towards.
@@ -129,4 +132,30 @@ export function brighten(canvas: HTMLCanvasElement, gain: number, colour: number
     data[i + 2] = (grey + (b - grey) * colour) * gain + 7;
   }
   ctx.putImageData(image, 0, 0);
+}
+
+/** Turns the colours of a picture round the wheel, by degrees: another coat for the same body. */
+export function turnHue(data: Uint8ClampedArray, degrees: number): void {
+  const a = (degrees * Math.PI) / 180;
+  const [c, s] = [Math.cos(a), Math.sin(a)];
+  const m = [
+    0.299 + 0.701 * c + 0.168 * s,
+    0.587 - 0.587 * c + 0.33 * s,
+    0.114 - 0.114 * c - 0.497 * s,
+    0.299 - 0.299 * c - 0.328 * s,
+    0.587 + 0.413 * c + 0.035 * s,
+    0.114 - 0.114 * c + 0.292 * s,
+    0.299 - 0.3 * c + 1.25 * s,
+    0.587 - 0.588 * c - 1.05 * s,
+    0.114 + 0.886 * c - 0.203 * s,
+  ] as const;
+  for (let i = 0; i < data.length; i += 4) {
+    if (data[i + 3] === 0) continue;
+    const r = data[i] as number;
+    const g = data[i + 1] as number;
+    const b = data[i + 2] as number;
+    data[i] = m[0] * r + m[1] * g + m[2] * b;
+    data[i + 1] = m[3] * r + m[4] * g + m[5] * b;
+    data[i + 2] = m[6] * r + m[7] * g + m[8] * b;
+  }
 }

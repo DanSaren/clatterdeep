@@ -1,6 +1,6 @@
 import type { Rarity } from './rarity.ts';
 
-export type BeastId = 'ram' | 'vixen' | 'owl' | 'toad';
+export type BeastId = 'ram' | 'vixen' | 'owl' | 'toad' | 'hare';
 export type Slot = 'strike' | 'flip' | 'bump' | 'nudge' | 'gift' | 'bounty';
 
 export interface Beast {
@@ -48,6 +48,17 @@ export const BEASTS: Record<BeastId, Beast> = {
     colour: '#a8dc78',
     sayings: ['Mm. Rain soon. Down here it is always soon.', 'Sit. Eat something. Then hit them.', 'All that falls feeds me. Try not to.'],
   },
+  hare: {
+    id: 'hare',
+    name: 'Tamsin',
+    title: 'the Hare of the Drum',
+    colour: '#ff8ad0',
+    sayings: [
+      'Left. Right. Left. You had it in you all along.',
+      'A mountain is only a very slow drum.',
+      'Do not count. Listen, and be there when it lands.',
+    ],
+  },
 };
 export const BEAST_IDS = Object.keys(BEASTS) as BeastId[];
 
@@ -61,7 +72,9 @@ export const SLOT_NAME: Record<Slot | 'pact', string> = {
   pact: 'Pact',
 };
 
-export type BoonId = `${BeastId}-${Slot}` | 'ram-vixen' | 'ram-owl' | 'ram-toad' | 'vixen-owl' | 'vixen-toad' | 'owl-toad';
+export type PactId =
+  'ram-vixen' | 'ram-owl' | 'ram-toad' | 'vixen-owl' | 'vixen-toad' | 'owl-toad' | 'ram-hare' | 'vixen-hare' | 'owl-hare' | 'toad-hare';
+export type BoonId = `${BeastId}-${Slot}` | PactId;
 
 export interface Boon {
   readonly id: BoonId;
@@ -93,12 +106,12 @@ const list: readonly Boon[] = [
   boon('ram-gift', 'gift', 'Long Arc', 0.35, (v) => `Lightning strikes ${percent(v)} harder and leaps once more.`),
   boon('ram-bounty', 'bounty', 'Quicksilver', 0.25, (v) => `Your lantern fills ${percent(v)} faster.`),
 
-  boon('vixen-strike', 'strike', 'Kindle', 0.5, (v) => `Blows set foes alight: ${percent(v)} damage a second for 4 seconds.`),
+  boon('vixen-strike', 'strike', 'Kindle', 0.42, (v) => `Blows set foes alight: ${percent(v)} damage a second for 4 seconds.`),
   boon(
     'vixen-flip',
     'flip',
     'Comet Tail',
-    0.8,
+    1.1,
     (v) => `For 2 seconds after a flipper the ball trails fire: ${percent(v)} damage a second.`,
   ),
   boon('vixen-bump', 'bump', 'Spitting Coals', 0.55, (v) => `Bumpers spit 3 coals for ${percent(v)} damage each.`),
@@ -138,6 +151,31 @@ const list: readonly Boon[] = [
     (v) => `Mend ${whole(v) === '1' ? 'half a heart' : `${whole(v)} half hearts`} when a chamber falls quiet.`,
   ),
 
+  boon('hare-strike', 'strike', 'Offbeat', 1, (v) => `Every fourth hit of a combo lands a second time, for ${percent(v)} of its damage.`),
+  boon(
+    'hare-flip',
+    'flip',
+    'Drumroll',
+    0.24,
+    (v) => `Flip left and right in time with the glow. From the third beat on, each throws a spark for ${percent(v)} damage.`,
+  ),
+  boon(
+    'hare-bump',
+    'bump',
+    'Syncopation',
+    0.7,
+    (v) => `A bumper struck within a second of another rings out for ${percent(v)} damage around it.`,
+  ),
+  boon('hare-nudge', 'nudge', 'Stamp', 0.8, (v) => `A nudge stamps every foe back up the slope, for ${percent(v)} damage.`),
+  boon(
+    'hare-gift',
+    'gift',
+    'Good Ears',
+    0.8,
+    (v) => `More room for error in every rhythm, and what you throw back strikes ${percent(v)} harder.`,
+  ),
+  boon('hare-bounty', 'bounty', 'Encore', 9, (v) => `Every blow thrown back fills the lantern by ${whole(v)}%.`),
+
   boon('ram-vixen', 'pact', 'Stormfire', 0.5, (v) => `Lightning sets what it strikes alight at ${percent(v)} strength.`),
   boon('ram-owl', 'pact', 'Hail of Sparks', 1.2, (v) => `Lightning does ${percent(v)} more to chilled and frozen foes.`),
   boon('ram-toad', 'pact', 'Living Current', 0.35, (v) => `Every spark you gather shocks the nearest foe for ${percent(v)} damage.`),
@@ -150,6 +188,16 @@ const list: readonly Boon[] = [
     (v) => `Whatever falls while burning leaves a burning patch for ${percent(v)} damage a second.`,
   ),
   boon('owl-toad', 'pact', 'Winterberry', 0.1, (v) => `Foes that fall while frozen have a ${percent(v)} chance to leave half a heart.`),
+  boon(
+    'ram-hare',
+    'pact',
+    'Thunderclap',
+    1.5,
+    (v) => `Every fourth beat in time, or blow thrown back, calls lightning for ${percent(v)} damage.`,
+  ),
+  boon('vixen-hare', 'pact', 'Fire Dance', 0.6, (v) => `Blows thrown back set every foe alight: ${percent(v)} damage a second.`),
+  boon('owl-hare', 'pact', 'Slow Waltz', 1, () => 'Every beat in time, and every blow thrown back, chills the 3 lowest foes.'),
+  boon('toad-hare', 'pact', 'Hop and Rest', 1, () => 'Eight beats in time mend half a heart, once in every chamber.'),
 ];
 
 export const BOONS = Object.fromEntries(list.map((b) => [b.id, b])) as Record<BoonId, Boon>;

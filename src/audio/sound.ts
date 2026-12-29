@@ -1,8 +1,9 @@
 import type { GameEvent } from '../game/events.ts';
-import type { ShellId } from '../game/tables/shells.ts';
+import type { PlaceId } from '../game/tables/shape.ts';
 import type { Settings } from '../platform/store.ts';
 import { forge, type SoundName } from './foundry.ts';
 import { Music } from './music.ts';
+import { Voices } from './voices.ts';
 
 /** Five tones that fit together in any order. */
 const SCALE = [0, 2, 4, 7, 9] as const;
@@ -11,15 +12,17 @@ const SCALE = [0, 2, 4, 7, 9] as const;
 export class Sound {
   private readonly settings: Settings;
   private context: AudioContext | null = null;
-  private buffers: Record<SoundName, AudioBuffer> | null = null;
+  private voices: Voices | null = null;
   private effects: GainNode | null = null;
   private music: Music | null = null;
   private readonly last = new Map<SoundName, number>();
-  private place: ShellId = 'moss';
+  private place: PlaceId = 'moss';
   private mode = 0;
   /** Sparks climb a scale while they keep coming. */
   private run = 0;
   private runAt = 0;
+  /** Notes of a chant answered without a miss. */
+  private answered = 0;
   /** Bumpers climb the same scale as the combo grows. */
   private combo = 0;
 
@@ -34,16 +37,22 @@ export class Sound {
       return;
     }
     try {
-      const context = new AudioContext({ latencyHint: 'interactive' });
-      const all = context.createDynamicsCompressor();
-      all.threshold.value = -14;
-      all.ratio.value = 5;
-      all.connect(context.destination);
+      // A little under a tenth of a second of room: the smallest buffer a browser offers runs dry as soon as it is busy.
+      const context = new AudioContext({ latencyHint: 0.09 });
+      // Only a net for the loudest moments. The music goes past it, or every blow would push it down.
+      const net = context.createDynamicsCompressor();
+      net.threshold.value = -9;
+      net.knee.value = 6;
+      net.ratio.value = 12;
+      net.attack.value = 0.002;
+      net.release.value = 0.12;
+      net.connect(context.destination);
       this.context = context;
-      this.buffers = forge(context);
+      const raw = forge();
       this.effects = context.createGain();
-      this.effects.connect(all);
-      this.music = new Music(context, this.buffers, all);
+      this.effects.connect(net);
+      this.voices = new Voices(context, raw, this.effects);
+      this.music = new Music(context, new Voices(context, raw, context.destination), context.destination);
       this.volumes();
       this.music.play(this.place, this.mode);
       document.addEventListener('visibilitychange', () => void (document.hidden ? context.suspend() : context.resume()));
@@ -58,7 +67,7 @@ export class Sound {
   }
 
   /** The tune of a place: 0 for walking, 1 for its guardian. */
-  play(place: ShellId, mode: number): void {
+  play(place: PlaceId, mode: number): void {
     this.place = place;
     this.mode = mode;
     this.music?.play(place, mode);
@@ -71,22 +80,14 @@ export class Sound {
   }
 
   /** `x` on the table decides from which side it comes. */
-  private hit(name: SoundName, volume = 1, x = 298, rate = 1, gap = 0.035): void {
-    const { context, buffers, effects } = this;
-    if (!context || !buffers || !effects || this.settings.effects <= 0) return;
+  private hit(name: SoundName, volume = 1, x = 298, rate = 1, gap = 0.045): void {
+    const { context, voices } = this;
+    if (!context || !voices || this.settings.effects <= 0) return;
     const now = context.currentTime;
     if (now - (this.last.get(name) ?? -1) < gap) return;
     this.last.set(name, now);
-    const source = context.createBufferSource();
-    source.buffer = buffers[name];
     // No two knocks are quite the same.
-    source.playbackRate.value = rate * (0.97 + Math.random() * 0.06);
-    const gain = context.createGain();
-    gain.gain.value = volume;
-    const pan = context.createStereoPanner();
-    pan.pan.value = Math.max(-0.6, Math.min(0.6, (x - 298) / 450));
-    source.connect(gain).connect(pan).connect(effects);
-    source.start();
+    voices.play(name, rate * (0.97 + Math.random() * 0.06), volume, (x - 298) / 300);
   }
 
   click(): void {
@@ -94,7 +95,11 @@ export class Sound {
   }
 
   /** Cards on the table: dealt, revealed as something rare, taken. */
-  cue(name: 'deal' | 'grand' | 'take', step: number): void {
+  cue(name: 'deal' | 'grand' | 'take' | 'glory', step: number): void {
+    if (name === 'glory') {
+      this.hit('glory', 0.8, 298, 1 + step * 0.08);
+      return;
+    }
     if (name === 'deal') this.hit('deal', 0.5, 298, 1 + step * 0.12);
     else if (name === 'grand') this.hit('grand', 0.6, 298, 1 + step * 0.06);
     else this.hit('take', 0.8, 298, 1 + step * 0.05);
@@ -136,7 +141,13 @@ export class Sound {
         this.hit('fall', 0.5, e.foe.x, 0.8);
         break;
       case 'bumper': {
-        const name = { moss: 'bumperMoss', forge: 'bumperForge', frost: 'bumperFrost' } as const;
+        const name = {
+          moss: 'bumperMoss',
+          forge: 'bumperForge',
+          frost: 'bumperFrost',
+          library: 'bumperLibrary',
+          garden: 'bumperGarden',
+        } as const;
         this.hit(name[this.place], 0.65, e.prop.x, this.rise());
         break;
       }
@@ -189,7 +200,55 @@ export class Sound {
         this.hit('level', 0.8);
         this.hit('surge', 0.6);
         break;
+      case 'chant':
+        this.answered = 0;
+        this.hit(e.foe ? 'windup' : 'ability', 0.5);
+        break;
+      case 'call':
+        this.hit(
+          e.side === -1 ? 'drumLow' : e.side === 1 ? 'drumHigh' : 'drumBoth',
+          0.95,
+          e.side === -1 ? 150 : e.side === 1 ? 450 : 298,
+          1,
+          0.02,
+        );
+        break;
+      case 'missed':
+        this.answered = 0;
+        this.hit('gum', 0.5, e.x);
+        break;
+      case 'sung':
+        if (e.hits === e.of) {
+          this.hit('grand', 0.9);
+          this.hit('boom', 0.6);
+        }
+        break;
+      case 'drum':
+        this.hit(e.side < 0 ? 'drumLow' : 'drumHigh', 0.5, e.x, 1.25 + Math.min(0.5, e.count * 0.03), 0.02);
+        break;
+      case 'named':
+        this.hit('roar', 0.7, e.foe.x, 1.2);
+        this.hit('bell', 0.4, e.foe.x, 1.5);
+        break;
+      case 'escaped':
+        this.hit('spores', 0.7, e.foe.x);
+        break;
+      case 'moved':
+        this.hit('spit', 0.6, e.foe.x, 1.5);
+        break;
+      case 'grab':
+        this.hit('gum', 0.9, e.foe.x, 0.8);
+        break;
+      case 'fly':
+        this.hit('runes', 0.5, e.x, 1.5);
+        break;
       case 'parry':
+        // Every note that is answered stands a step above the last.
+        if (e.note) {
+          this.hit('answer', 0.75, e.x, 2 ** (((SCALE[this.answered % 5] as number) + Math.floor(this.answered / 5) * 12) / 12), 0.02);
+          this.answered++;
+          break;
+        }
         this.hit('parry', e.wide ? 0.9 : 0.5, e.x, e.wide ? 0.8 : 1.15);
         break;
       case 'brace':

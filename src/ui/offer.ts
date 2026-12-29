@@ -1,4 +1,4 @@
-import { BEASTS, type BeastId, BOONS, SLOT_NAME } from '../game/content/boons.ts';
+import { BEASTS, type BeastId, BOONS, type BoonId, SLOT_NAME } from '../game/content/boons.ts';
 import { RARITIES, RARITY_NAME, type Rarity } from '../game/content/rarity.ts';
 import { RELICS } from '../game/content/relics.ts';
 import type { Choice } from '../game/offers.ts';
@@ -92,8 +92,16 @@ export class OfferView {
     const rest =
       !market &&
       run.hurt > 0 &&
-      h('button.plain.rest', { onclick: () => this.leave('rest') }, icon('life-2', 22), 'Rest instead: one and a half hearts');
-    const look = !market && run.looks > 0 && h('button.plain', { onclick: () => this.again() }, `Second look (${run.looks})`);
+      h('button.plain.rest', { onclick: () => this.leave('rest') }, icon('life-2', 22), 'Rest instead, and mend a heart');
+    const price = run.lookPrice;
+    const look =
+      !market &&
+      h(
+        'button.plain',
+        { onclick: () => this.again(), disabled: run.gold < price },
+        icon('purse', 20),
+        price ? ` Look again, for ${price} gold` : ` Look again, for nothing (${run.looks})`,
+      );
     // One beast comes alone. Otherwise everybody who has something to offer looks over the edge.
     const crowd: string[] = single ? (speaker ? [speaker] : []) : [...new Set(beasts)].slice(0, 4);
     const colours = crowd.map((id) => (id === 'magpie' ? '#ffd070' : BEASTS[id as BeastId].colour));
@@ -116,6 +124,7 @@ export class OfferView {
     );
     this.root.classList.toggle('single', crowd.length > 0);
     this.root.classList.toggle('crowded', crowd.length > 1);
+    this.root.classList.toggle('many', offer.choices.length > 3);
     this.root.classList.toggle('grand', offer.source === 'shrine');
     this.root.classList.toggle('fresh', fresh);
     this.mark(this.at);
@@ -168,7 +177,7 @@ export class OfferView {
         h('h2', {}, boon.name),
         h('small', {}, `${SLOT_NAME[boon.slot]} · ${level}`),
         better(boon.text(worth(c.boon, c.held, run.hero)), c.was && boon.text(worth(c.boon, c.was, run.hero))),
-        c.replaces && h('p.swap', {}, `Takes the place of ${BOONS[c.replaces].name}`),
+        c.replaces && this.loses(run, c.replaces),
       );
     }
     if (c.kind === 'heart')
@@ -194,6 +203,24 @@ export class OfferView {
       h('p', {}, r.text),
       h('p.lore', {}, r.lore),
       price,
+    );
+  }
+
+  /** What has to make room: what it is, how far it has come, and what it does right now. */
+  private loses(run: Run, id: BoonId): HTMLElement {
+    const held = run.pack.boons.get(id);
+    const boon = BOONS[id];
+    return h(
+      'div.swap',
+      {},
+      icon(id, 34),
+      h(
+        'span',
+        {},
+        h('small', {}, 'You give up'),
+        h('b', {}, `${boon.name}${held ? `, ${RARITY_NAME[held.rarity].toLowerCase()}, level ${held.level}` : ''}`),
+        held && h('em', {}, boon.text(worth(id, held, run.hero))),
+      ),
     );
   }
 
@@ -258,8 +285,8 @@ export class OfferView {
 
   private again(): void {
     if (this.busy) return;
+    if (!this.run()?.look()) return;
     this.click();
-    this.run()?.look();
     this.show();
   }
 
@@ -269,6 +296,7 @@ export class OfferView {
     if (action === 'left') this.mark((this.at + stops.length - 1) % stops.length);
     else if (action === 'right') this.mark((this.at + 1) % stops.length);
     else if (action === 'use') stops[this.at]?.click();
+    else if (action === 'nudge') this.mark(this.at < this.count ? this.count : 0);
   }
 
   digit(n: number): void {

@@ -1,6 +1,7 @@
-import type { ShellId } from '../game/tables/shells.ts';
+import type { PlaceId } from '../game/tables/shape.ts';
 import type { SoundName } from './foundry.ts';
 import { type Note, read, TUNES } from './score.ts';
+import type { Voices } from './voices.ts';
 
 type Layer = 'lead' | 'second' | 'bass' | 'drums' | 'metal';
 interface Part {
@@ -18,19 +19,19 @@ const AHEAD = 0.45;
 /** Plays the tune of a place. The deeper the trouble, the more of the band joins in. */
 export class Music {
   private readonly context: AudioContext;
-  private readonly buffers: Record<SoundName, AudioBuffer>;
+  private readonly voices: Voices;
   private readonly out: GainNode;
   private readonly muffle: BiquadFilterNode;
   private readonly layers: Record<Layer, GainNode>;
   private parts: { lead: Part; second: Part; bass: Part } | null = null;
-  private place: ShellId | null = null;
+  private place: PlaceId | null = null;
   private mode = 0;
   private step = 0;
   private next = 0;
 
-  constructor(context: AudioContext, buffers: Record<SoundName, AudioBuffer>, to: AudioNode) {
+  constructor(context: AudioContext, voices: Voices, to: AudioNode) {
     this.context = context;
-    this.buffers = buffers;
+    this.voices = voices;
     this.out = context.createGain();
     this.muffle = context.createBiquadFilter();
     this.muffle.type = 'lowpass';
@@ -65,7 +66,7 @@ export class Music {
     this.out.gain.value = v;
   }
 
-  play(place: ShellId, mode: number): void {
+  play(place: PlaceId, mode: number): void {
     this.mode = mode;
     if (this.place === place) return;
     this.place = place;
@@ -128,13 +129,11 @@ export class Music {
 
   private strike(voice: SoundName, rate: number, at: number, to: AudioNode, volume: number, length = 9): void {
     const source = this.context.createBufferSource();
-    source.buffer = this.buffers[voice];
-    source.playbackRate.value = rate;
+    source.buffer = this.voices.prepared(voice, rate, length < 9 ? length + 0.5 : 99);
     const gain = this.context.createGain();
     gain.gain.setValueAtTime(volume * (0.9 + Math.random() * 0.14), at);
     if (length < 9) gain.gain.setTargetAtTime(0, at + length, 0.09);
     source.connect(gain).connect(to);
     source.start(at);
-    if (length < 9) source.stop(at + length + 0.5);
   }
 }

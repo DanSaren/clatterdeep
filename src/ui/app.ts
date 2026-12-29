@@ -1,22 +1,45 @@
 import { Sound } from '../audio/sound.ts';
 import { Bot } from '../game/bot.ts';
+import { BEASTS, BOONS } from '../game/content/boons.ts';
+import { FOES } from '../game/content/foes.ts';
+import { heroOf } from '../game/content/heroes.ts';
+import { NAMED } from '../game/content/named.ts';
+import { CHAMBERS } from '../game/content/places.ts';
+import { RARITIES, RARITY_NAME, type Rarity } from '../game/content/rarity.ts';
 import { RELICS } from '../game/content/relics.ts';
+import { SECRETS } from '../game/content/secrets.ts';
 import type { GameEvent } from '../game/events.ts';
 import { newProfile, type Profile, TOLLS } from '../game/profile.ts';
-import { Run } from '../game/run.ts';
+import { Run, type Saved } from '../game/run.ts';
 import { Input } from '../platform/input.ts';
 import { isNative, toggleFullscreen } from '../platform/native.ts';
-import { type Action, loadProfile, loadSettings, type Settings, saveProfile, saveSettings } from '../platform/store.ts';
+import {
+  type Action,
+  forgetClimb,
+  loadClimb,
+  loadProfile,
+  loadSettings,
+  type Settings,
+  saveClimb,
+  saveProfile,
+  saveSettings,
+} from '../platform/store.ts';
 import { Scene } from '../render/scene.ts';
+import { WINDOW } from '../render/view.ts';
 import { h } from './dom.ts';
+import { Flanks } from './flanks.ts';
 import { Hud } from './hud.ts';
 import { icon } from './icon.ts';
 import { OfferView } from './offer.ts';
+import { Pace } from './pace.ts';
 import { endScreen, type Host, pauseScreen, titleScreen } from './screens.ts';
 import { Tips } from './tips.ts';
 import { tooltips } from './tooltip.ts';
 
 const TICK = 1 / 60;
+/** The least and the most a side panel takes. */
+const PANEL = 216;
+const PANEL_MOST = 304;
 type Mode = 'title' | 'play' | 'pause' | 'end';
 
 /** Holds everything together: one climb, one scene, one page. */
@@ -32,6 +55,9 @@ export class App implements Host {
   private readonly toasts = h('div.toasts', { 'aria-live': 'polite' });
   private readonly wound = h('div.wound');
   private readonly banner = h('div.banner');
+  private readonly glory = h('div.glory', { 'aria-live': 'polite' });
+  private readonly flanks = new Flanks();
+  private readonly watch = new Pace(() => this.thrift());
   private readonly scene = new Scene(this.canvas);
   private readonly hud = new Hud();
   private readonly offer: OfferView;
@@ -65,8 +91,8 @@ export class App implements Host {
       (name, step) => this.sound.cue(name, step),
     );
     this.tips = new Tips(this.profile, this.settings, () => this.save());
-    this.stage.append(this.canvas, this.hud.over, this.tips.root, this.toasts, this.banner, this.wound);
-    root.replaceChildren(this.hud.left, this.stage, this.hud.right, this.offer.root, this.screens);
+    this.stage.append(this.canvas, this.hud.over, this.tips.root, this.toasts, this.banner, this.glory, this.wound);
+    root.replaceChildren(this.flanks.root, this.hud.left, this.stage, this.hud.right, this.offer.root, this.screens);
     tooltips(root);
     this.input = new Input(this.settings, (action, down) => this.act(action, down), this.stage);
     window.addEventListener('keydown', (e) => {
@@ -81,17 +107,14 @@ export class App implements Host {
       window.addEventListener('keydown', (e) => {
         if (e.code === 'F11') toggleFullscreen();
       });
-    // Closing the window in the middle of a climb ends it, but the embers are kept.
-    window.addEventListener('pagehide', () => {
-      if ((this.mode !== 'play' && this.mode !== 'pause') || this.run.stage === 0) return;
-      this.run.end(false);
-      this.finish();
-    });
     window.addEventListener('resize', () => void this.fit());
     window.addEventListener('blur', () => this.pause());
     document.addEventListener('visibilitychange', () => document.hidden && this.pause());
     this.scene.onPlace = (backdrop) => {
       this.root.style.setProperty('--around', `url(${backdrop})`);
+      this.flanks.show(this.run.place.id);
+      // A wider table needs a wider window.
+      this.lay();
       this.stale = true;
     };
     this.run = this.attract();
@@ -111,13 +134,35 @@ export class App implements Host {
   // The page.
 
   private async fit(): Promise<void> {
-    const wide = innerWidth / innerHeight > 1.12;
-    this.root.classList.toggle('narrow', !wide);
-    const room = wide ? innerHeight : innerHeight - 104;
-    const height = Math.min(room, (innerWidth * 1026) / 696);
-    this.root.style.setProperty('--table', `${Math.round((height * 696) / 1026)}px`);
-    await this.scene.resize(Math.round(height), window.devicePixelRatio || 1);
+    this.watch.clear();
+    await this.scene.resize(this.lay(), window.devicePixelRatio || 1);
+    this.watch.clear();
     this.stale = true;
+  }
+
+  /** Pictures come too slowly here: the scenery stands still from now on. Nobody plays with that. */
+  private thrift(): void {
+    if (!this.flanks.alive) return;
+    this.settings.scenery = false;
+    saveSettings(this.settings);
+    this.wishes();
+  }
+
+  /** Makes room for the table and returns how high it may be. */
+  private lay(): number {
+    const narrow = innerWidth / innerHeight <= 1.12;
+    this.root.classList.toggle('narrow', narrow);
+    const units = this.scene.width;
+    const room = narrow ? innerHeight - 104 : innerHeight;
+    // The panels keep their size whatever the table does.
+    const beside = narrow ? 0 : PANEL * 2;
+    const height = Math.round(Math.min(room, ((innerWidth - beside) * WINDOW) / units));
+    const table = Math.round((height * units) / WINDOW);
+    this.root.style.setProperty('--table', `${table}px`);
+    this.canvas.style.height = `${height}px`;
+    this.canvas.style.width = `${table}px`;
+    this.flanks.resize(narrow ? 0 : (innerWidth - table) / 2 - PANEL_MOST);
+    return height;
   }
 
   open(screen: HTMLElement): void {
@@ -133,6 +178,7 @@ export class App implements Host {
   changed(): void {
     saveSettings(this.settings);
     this.sound.volumes();
+    this.wishes();
   }
   click(): void {
     this.sound.click();
@@ -165,10 +211,16 @@ export class App implements Host {
     this.offer.root.hidden = true;
     this.tips.clear();
     this.sound.play('moss', 0);
+    void this.fit();
     this.open(titleScreen(this));
   }
 
-  climb(seed = (Math.random() * 2 ** 31) | 0): void {
+  /** A climb that was left in the middle, if there is one. */
+  get left(): Saved | null {
+    return loadClimb();
+  }
+
+  climb(seed = (Math.random() * 2 ** 31) | 0, from: Saved | null = null): void {
     this.bot = null;
     this.mode = 'play';
     this.root.dataset.mode = 'play';
@@ -178,10 +230,27 @@ export class App implements Host {
     this.endIn = 0;
     this.pace = 1;
     this.input.letGo();
-    this.profile.climbs++;
+    if (!from) this.profile.climbs++;
     this.save();
-    this.begin(new Run(this.profile, seed));
+    const run = new Run(this.profile, from?.seed ?? seed, from);
+    this.begin(run);
+    this.wishes();
+    saveClimb(run.saved);
+    void this.fit();
     this.announce();
+  }
+
+  goOn(): void {
+    const { left } = this;
+    if (left) this.climb(0, left);
+  }
+
+  /** What the settings mean for the rules. */
+  private wishes(): void {
+    this.run.ease = this.settings.ease;
+    this.run.launches = this.settings.launches && !this.bot;
+    this.scene.fx.calm = this.settings.calm;
+    this.flanks.halt(!this.settings.scenery);
   }
 
   /** For tests and pictures: jumps to a stage and lets a bot play on for a while, unseen. */
@@ -216,13 +285,19 @@ export class App implements Host {
     this.input.letGo();
     this.sound.hush(true);
     this.open(
-      pauseScreen(this, () => {
-        this.close();
-        this.mode = 'play';
-        this.root.dataset.mode = 'play';
-        this.sound.hush(false);
-        this.offer.root.hidden = true;
-        this.run.end(false);
+      pauseScreen(this, this.run, {
+        end: () => {
+          this.close();
+          this.mode = 'play';
+          this.root.dataset.mode = 'play';
+          this.sound.hush(false);
+          this.offer.root.hidden = true;
+          this.run.end(false);
+        },
+        leave: () => {
+          this.sound.hush(false);
+          this.title();
+        },
       }),
     );
   }
@@ -239,19 +314,21 @@ export class App implements Host {
     const { run, profile } = this;
     const { tale } = run;
     if (!tale) return;
+    forgetClimb();
     this.mode = 'end';
     this.root.dataset.mode = 'end';
     this.tips.clear();
     const news: string[] = [];
     profile.embers += tale.embers;
     for (const [id, n] of Object.entries(run.felledCount)) profile.felled[id] = (profile.felled[id] ?? 0) + n;
-    for (const [stage, id] of [
-      [5, 'fletcher'],
-      [10, 'lampwright'],
+    for (const [open, id] of [
+      [tale.stage >= CHAMBERS, 'fletcher'],
+      [tale.stage >= CHAMBERS * 2, 'lampwright'],
+      [profile.flawless > 0, 'tambour'],
     ] as const)
-      if (tale.stage >= stage && !profile.heroes.includes(id)) {
+      if (open && !profile.heroes.includes(id)) {
         profile.heroes.push(id);
-        news.push(`The ${id === 'fletcher' ? 'Fletcher' : 'Lampwright'} has woken, and will climb with you.`);
+        news.push(`The ${heroOf(id).name} has woken, and will climb with you.`);
       }
     if (tale.won) {
       profile.wins++;
@@ -303,13 +380,43 @@ export class App implements Host {
     if (this.bot) return;
     this.sound.hear(e);
     this.tips.hear(e, run);
+    this.flanks.hear(e);
     switch (e.type) {
       case 'relic': {
         const r = RELICS[e.relic];
         if (!this.profile.relics.includes(e.relic)) this.profile.relics.push(e.relic);
         this.toast(icon(`relic-${e.relic}`, 46), r.name, r.text, r.rarity);
+        this.praise(r.rarity, r.name, r.text);
         break;
       }
+      case 'blessed': {
+        const boon = BOONS[e.boon];
+        this.praise(e.rarity, boon.name, boon.beasts.map((b) => BEASTS[b].name).join(' and '));
+        break;
+      }
+      case 'secret': {
+        const secret = SECRETS.find((x) => x.id === e.id);
+        if (secret && !this.profile.secrets.includes(e.id)) {
+          this.profile.secrets.push(e.id);
+          this.save();
+          this.toast(icon('relic-moon', 46), `Secret found: ${secret.name}`, secret.truth, 'legendary');
+        }
+        break;
+      }
+      case 'named': {
+        const who = NAMED[e.foe.named as keyof typeof NAMED];
+        this.freeze = 0.12;
+        this.pace = 0.4;
+        this.herald(who.name, who.title, who.rule, who.colour);
+        break;
+      }
+      case 'sung':
+        if (e.foe && e.hits === e.of) {
+          this.profile.flawless++;
+          this.save();
+        }
+        if (e.hits === e.of) this.freeze = 0.14;
+        break;
       case 'wound':
         if (!e.blocked) this.pulse(this.wound);
         break;
@@ -317,6 +424,8 @@ export class App implements Host {
         this.offer.show();
         break;
       case 'chamber':
+        saveClimb(run.saved);
+        void this.fit();
         this.announce();
         break;
       case 'quiet':
@@ -338,6 +447,7 @@ export class App implements Host {
         if (e.direct) this.stop(e.crit ? 0.05 : e.foe.kind.guardian ? 0.035 : 0);
         break;
       case 'fall':
+        if (e.foe.named) this.profile.named[e.foe.named] = (this.profile.named[e.foe.named] ?? 0) + 1;
         this.stop(e.foe.kind.guardian ? 0.16 : 0.03);
         break;
       case 'over':
@@ -363,6 +473,25 @@ export class App implements Host {
     element.classList.add('go');
   }
 
+  /** A rare find deserves that everything else waits for a moment. */
+  private praise(rarity: Rarity, name: string, line: string): void {
+    const worth = RARITIES.indexOf(rarity);
+    if (worth < 2) return;
+    this.sound.cue('glory', worth - 2);
+    this.freeze = Math.max(this.freeze, 0.05 + worth * 0.03);
+    this.pace = 0.35;
+    this.glory.className = `glory ${rarity}`;
+    this.glory.replaceChildren(h('small', {}, RARITY_NAME[rarity]), h('b', {}, name), h('p', {}, line));
+    this.pulse(this.glory);
+  }
+
+  /** Somebody with a name comes in, and the name comes first. */
+  private herald(name: string, title: string, rule: string, colour: string): void {
+    this.banner.replaceChildren(h('h1', { '--tone': colour }, name), h('p', {}, title), h('p.rule', {}, rule));
+    this.banner.classList.add('person');
+    this.pulse(this.banner);
+  }
+
   private toast(image: HTMLElement, title: string, text: string, kind: string): void {
     const toast = h(`div.toast.${kind}` as 'div', {}, image, h('div', {}, h('b', {}, title), h('p', {}, text)));
     this.toasts.append(toast);
@@ -373,12 +502,12 @@ export class App implements Host {
   /** The name of a place, and of who lives at its end. */
   private announce(): void {
     const { run } = this;
-    const step = run.stage % 5;
-    this.sound.play(run.place.id, run.chamber.waves.guardian ? 1 : 0);
     const guardian = run.chamber.waves.guardian;
-    if (step !== 0 && !guardian) return;
-    const kind = guardian ? run.chamber.waves : null;
-    const [title, line] = kind ? GUARDIANS[run.place.id] : [run.place.name, run.place.line];
+    this.sound.play(run.place.id, guardian ? 1 : 0);
+    if (run.stage % CHAMBERS !== 0 && !guardian) return;
+    const kind = guardian ? FOES[guardian] : null;
+    const [title, line] = kind?.guardian ? [kind.name, kind.guardian.title] : [run.place.name, run.place.line];
+    this.banner.classList.remove('person');
     this.banner.replaceChildren(h('h1', {}, title), h('p', {}, line));
     this.pulse(this.banner);
   }
@@ -388,8 +517,10 @@ export class App implements Host {
   private frame(now: number): void {
     requestAnimationFrame((next) => this.frame(next));
     // After a long gap the game goes on where it was, instead of racing to catch up.
-    const dt = Math.min(0.05, (now - this.last) / 1000);
+    const gap = (now - this.last) / 1000;
+    const dt = Math.min(0.05, gap);
     this.last = now;
+    if (this.mode === 'play' && !this.offer.open) this.watch.tick(gap);
     this.input.poll();
     const { run, scene } = this;
     if (!this.settings.shaking) scene.shake = 0;
@@ -423,7 +554,8 @@ export class App implements Host {
           this.hud.update(run);
         }
         this.tips.tick(run, dt);
-        this.sound.heat(run.chamber.heat, run.offer !== null);
+        this.flanks.tick(dt);
+        this.sound.heat(run.chamber.heat, run.offer !== null || run.chamber.chant !== null);
         if (run.tale) {
           this.endIn -= dt;
           scene.tick(dt);
@@ -441,9 +573,3 @@ export class App implements Host {
     }
   }
 }
-
-const GUARDIANS = {
-  moss: ['Old Gnarl', 'who remembers the forest'],
-  forge: ['Mother Maw', 'the furnace that learned hunger'],
-  frost: ['The Bell-Eater', 'who swallowed the morning'],
-} as const;

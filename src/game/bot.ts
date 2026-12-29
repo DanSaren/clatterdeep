@@ -1,6 +1,7 @@
 import { Rng } from '../core/rng.ts';
 import type { Vec } from '../core/vec.ts';
 import type { Ball } from '../physics/ball.ts';
+import type { Chamber } from './chamber.ts';
 import type { Blast } from './entities.ts';
 import type { Offer } from './offers.ts';
 import { newProfile, type Profile } from './profile.ts';
@@ -40,13 +41,24 @@ export class Bot {
     if (rng.chance(1 / 60)) this.noise = rng.range(-1, 1) * (1 - skill) * 40;
     const target = this.target(run);
     for (const blast of c.blasts) {
-      if (!this.plans.has(blast)) this.plans.set(blast, rng.chance(skill * 0.85));
-      if (this.plans.get(blast) && until(blast) < 0.1) hold.fill(11);
+      if (!this.plans.has(blast)) this.plans.set(blast, rng.chance(blast.tight ? 0.35 + skill * 0.6 : skill * 0.85));
+      if (!this.plans.get(blast) || until(c, blast) > 0.07) continue;
+      // Notes come quickly: strokes are short, and each hand minds its own side.
+      const long = blast.tight ? 5 : 11;
+      if (blast.side !== 1 && c.raised[0] > 0.2) hold[0] = long;
+      if (blast.side !== -1 && c.raised[1] > 0.2) hold[1] = long;
+    }
+    if (c.chant) {
+      for (const s of [0, 1] as const) {
+        hold[s] = Math.max(0, (hold[s] as number) - 1);
+        c.press(s ? 1 : -1, (hold[s] as number) > 0);
+      }
+      return;
     }
     for (const s of [0, 1] as const) {
       const side = s === 0 ? -1 : 1;
       hold[s] = Math.max(0, (hold[s] as number) - 1);
-      if (due[s] === null && !hold[s] && c.world.balls.some((b) => this.onBat(b, side, target))) {
+      if (due[s] === null && !hold[s] && c.world.balls.some((b) => this.onBat(c, b, side, target))) {
         // A steady hand waits for the right spot; a hasty one does not. Everybody misses now and then.
         due[s] = rng.chance(0.03 + (1 - skill) * 0.2) ? 40 : Math.floor(rng.range(0, 1 + (1 - skill) * 7));
       }
@@ -61,10 +73,15 @@ export class Bot {
     }
     this.rest = Math.max(0, this.rest - 1);
     const lost = c.world.balls.find(
-      (b) => !b.held && !b.ride && b.y > 900 && b.vy > 250 && (Math.abs(b.x - 298) < 26 || b.x < 60 || (b.x > 536 && b.x < 572)),
+      (b) =>
+        !b.held &&
+        !b.ride &&
+        b.y > c.size.hearth + 100 &&
+        b.vy > 250 &&
+        (Math.abs(b.x - c.size.centre) < 26 || b.x < 60 || (b.x > c.size.right - 36 && b.x < c.size.right)),
     );
     if (lost && !this.rest && c.tilt < 0.5 && rng.chance(skill * 0.12)) {
-      c.nudge(lost.x < 298 ? 1 : -1);
+      c.nudge(lost.x < c.size.centre ? 1 : -1);
       this.rest = 60;
     }
   }
@@ -92,10 +109,10 @@ export class Bot {
     return c.living.reduce<Vec | undefined>((low, f) => (!low || f.y > low.y ? f : low), undefined);
   }
 
-  private onBat(b: Ball, side: -1 | 1, target: Vec | undefined): boolean {
-    const mirrored = (x: number) => (side === -1 ? x - 196 : 400 - x);
+  private onBat(c: Chamber, b: Ball, side: -1 | 1, target: Vec | undefined): boolean {
+    const mirrored = (x: number) => (side === -1 ? x - c.size.centre + 102 : c.size.centre + 102 - x);
     const along = mirrored(b.x);
-    const surface = 1022 + along * 0.51 - 23;
+    const surface = c.size.line + 18 + along * 0.51 - 23;
     if (b.held || b.ride || along < 14 || along > 100 || b.y + b.vy * 0.03 < surface - 12 || b.y > surface + 26 || b.vy < -60) return false;
     // Rolling outwards: a player who aims waits until the ball lies where the shot leads to the target.
     const outwards = side === -1 ? b.vx : -b.vx;

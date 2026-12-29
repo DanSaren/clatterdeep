@@ -189,6 +189,24 @@ pub fn ball_skin(hero: usize, d: V3) -> V3 {
             }
             if f < 0.5 { metal(0x143c2c, 0x2c8058, 0xa8f0b8).colour(p, n, 0.) } else { metal(0x4a2c12, 0xb07838, 0xffe0a0).colour(p, n, 0.) }
         }
+        3 => {
+            // The Tambour: a small red drum that learnt to roll.
+            let round = (1. - d.z * d.z).sqrt();
+            let turn = d.y.atan2(d.x);
+            if d.z.abs() > 0.74 {
+                return if d.z.abs() > 0.97 { hex(0xc02c50) } else { skin(0xa09070, 0xf4e8cc, 0xffffff).colour(p, n, 0.) };
+            }
+            if d.z.abs() > 0.62 {
+                let stud = ((turn * 6.).cos() > 0.82) && (d.z.abs() - 0.68).abs() < 0.035;
+                return if stud { hex(0x301008) } else { metal(0x5a3a10, 0xd8a030, 0xfff0a0).colour(p, n, 0.4) };
+            }
+            let zig = ((turn / 6.2832 * 8.).fract() + 1.).fract();
+            let line = (zig - 0.5).abs() * 4. - 1.;
+            if (d.z / 0.6 - line).abs() < 0.17 / round {
+                return hex(0xffe2a0);
+            }
+            skin(0x5a0c20, 0xc42848, 0xff8c98).colour(p, n, 0.)
+        }
         _ => {
             // The Lampwright: a cage of dark metal, and the light it keeps.
             let turn = d.y.atan2(d.x);

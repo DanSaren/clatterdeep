@@ -1,4 +1,4 @@
-import { type Shell, TABLE, type Wall } from '../game/tables/shape.ts';
+import type { Shell, Wall } from '../game/tables/shape.ts';
 import { type Ball, roll, turn } from './ball.ts';
 import { Flipper } from './flipper.ts';
 import { nearest } from './geometry.ts';
@@ -7,8 +7,6 @@ export const STEP = 1 / 480;
 export const GRAVITY = 820;
 export const TOP_SPEED = 2300;
 const CELL = 40;
-const COLUMNS = Math.ceil(TABLE.width / CELL) + 1;
-const ROWS = Math.ceil(TABLE.height / CELL) + 1;
 
 /** Anything round the ball can run into: bumpers, stones, creatures. */
 export interface Body {
@@ -79,11 +77,20 @@ export class World {
   /** Pulls every free ball, for updraughts and open gates. */
   pull: ((ball: Ball) => readonly [number, number]) | null = null;
   private readonly contacts: Contacts;
-  private readonly cells: Segment[][] = Array.from({ length: COLUMNS * ROWS }, () => []);
+  private readonly columns: number;
+  private readonly rows: number;
+  private readonly cells: Segment[][];
+  /** Beyond this lies the lane of the plunger. */
+  private readonly wall: number;
   private rest = 0;
 
   constructor(shell: Shell, contacts: Contacts) {
     this.contacts = contacts;
+    const { size } = shell;
+    this.columns = Math.ceil(size.width / CELL) + 1;
+    this.rows = Math.ceil(size.height / CELL) + 1;
+    this.cells = Array.from({ length: this.columns * this.rows }, () => []);
+    this.wall = size.wall;
     this.flippers = shell.flippers.map((spec) => new Flipper(spec));
     this.chain(shell.bounds, 0, true, null);
     for (const wall of shell.walls) this.chain(wall.points, wall.thick, wall.closed ?? false, wall);
@@ -102,17 +109,17 @@ export class World {
           const cy = (row + 0.5) * CELL;
           const t = nearest(cx, cy, ax, ay, bx, by);
           if (Math.hypot(cx - ax - (bx - ax) * t, cy - ay - (by - ay) * t) < reach + CELL * 0.71)
-            (this.cells[row * COLUMNS + column] as Segment[]).push(segment);
+            (this.cells[row * this.columns + column] as Segment[]).push(segment);
         }
     }
   }
 
   private column(x: number): number {
-    return Math.min(COLUMNS - 1, Math.max(0, Math.floor(x / CELL)));
+    return Math.min(this.columns - 1, Math.max(0, Math.floor(x / CELL)));
   }
 
   private row(y: number): number {
-    return Math.min(ROWS - 1, Math.max(0, Math.floor(y / CELL)));
+    return Math.min(this.rows - 1, Math.max(0, Math.floor(y / CELL)));
   }
 
   /** Advances in small fixed steps, so the result does not depend on the frame rate. */
@@ -181,12 +188,12 @@ export class World {
   }
 
   private hitWalls(ball: Ball): void {
-    const cell = this.cells[this.row(ball.y) * COLUMNS + this.column(ball.x)] as Segment[];
+    const cell = this.cells[this.row(ball.y) * this.columns + this.column(ball.x)] as Segment[];
     for (const s of cell) {
       const t = nearest(ball.x, ball.y, s.ax, s.ay, s.bx, s.by);
       let nx = ball.x - s.ax - (s.bx - s.ax) * t;
       let ny = ball.y - s.ay - (s.by - s.ay) * t;
-      const r = ball.x > 578 ? Math.min(LANE_FIT, ball.r) : ball.r;
+      const r = ball.x > this.wall ? Math.min(LANE_FIT, ball.r) : ball.r;
       const reach = r + s.thick;
       const gap = nx * nx + ny * ny;
       if (gap >= reach * reach || gap === 0) continue;
@@ -267,7 +274,7 @@ export class World {
   /** Keeps something that walks out of the walls. Returns true if it was pushed. */
   fit(thing: { x: number; y: number; r: number }): boolean {
     let pushed = false;
-    for (const s of this.cells[this.row(thing.y) * COLUMNS + this.column(thing.x)] as Segment[]) {
+    for (const s of this.cells[this.row(thing.y) * this.columns + this.column(thing.x)] as Segment[]) {
       if (s.wall?.oneWay) continue;
       const t = nearest(thing.x, thing.y, s.ax, s.ay, s.bx, s.by);
       const nx = thing.x - s.ax - (s.bx - s.ax) * t;

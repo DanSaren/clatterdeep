@@ -3,12 +3,13 @@ import { chill } from './blessings.ts';
 
 export function missilesTick(c: Chamber): void {
   for (const m of c.missiles) {
+    if (c.chant && !m.ours) continue;
     m.age += TICK;
     if (m.ours) seek(c, m);
     else fall(c, m);
     m.x += m.vx * TICK;
     m.y += m.vy * TICK;
-    if (m.age > 4 || m.y < 60 || m.y > 1150 || m.x < 0 || m.x > 620) m.gone ||= m.ours || m.y > 1150;
+    if (m.age > 4 || m.y < 60 || m.y > c.size.drain || m.x < 0 || m.x > c.size.width - 20) m.gone ||= m.ours || m.y > c.size.drain;
   }
   if (c.missiles.some((m) => m.gone)) c.missiles = c.missiles.filter((m) => !m.gone);
 }

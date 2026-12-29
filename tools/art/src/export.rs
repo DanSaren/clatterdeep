@@ -3,7 +3,7 @@ use crate::image::{Bitmap, Sprite};
 use crate::math::*;
 use crate::render::{render, View};
 use crate::scene::Model;
-use crate::{beasts, decor, foes, icon_view, props, relics, sprite_view, table, ui, SCALE};
+use crate::{beasts, decor, foes, icon_view, life, people, props, relics, sprite_view, table, ui, SCALE};
 use std::path::Path;
 
 fn shoot(name: String, model: &Model, view: View) -> Sprite {
@@ -27,7 +27,7 @@ const STEPS: usize = 6;
 
 pub fn group(name: &str) -> Vec<Sprite> {
     let mut out = Vec::new();
-    let place = ["moss", "forge", "frost"].iter().position(|id| *id == name);
+    let place = ["moss", "forge", "frost", "library", "garden"].iter().position(|id| *id == name);
     if let Some(n) = place {
         let theme = table::theme(name);
         for kind in &foes::ALL[n * 4..n * 4 + 4] {
@@ -35,6 +35,16 @@ pub fn group(name: &str) -> Vec<Sprite> {
                 out.push(stand(format!("{}-{i}", kind.name), &(kind.build)(i as f32 / STEPS as f32, 0.), 66.));
             }
             out.push(stand(format!("{}-strike", kind.name), &(kind.build)(0.25, 1.), 66.));
+        }
+        if name == "library" {
+            for i in 0..STEPS {
+                out.push(stand(format!("blot-{i}"), &people::blot(i as f32 / STEPS as f32, 0.), 50.));
+            }
+            out.push(stand("blot-strike", &people::blot(0.25, 1.), 50.));
+            out.push(stand("pagewing-shut", &people::shut_book(), 66.));
+        }
+        for i in 0..2 {
+            out.push(stand(format!("critter-{i}"), &life::critter(name, i as f32), 34.));
         }
         let guard = &foes::GUARDIANS[n];
         for i in 0..STEPS {
@@ -81,6 +91,9 @@ pub fn group(name: &str) -> Vec<Sprite> {
             }
             out.push(lie("heart", &props::heart_model(), 18.));
             out.push(lie("mote", &props::mote(), 14.));
+            for i in 0..3 {
+                out.push(lie(format!("fly-{i}"), &life::lanternfly(i as f32 / 2.), 34.));
+            }
             // Flippers: nine steps from rest to raised, for both sides and both lengths.
             for (word, length, rest, up) in [("bat", 82., 27., -30.), ("small", 58., 32., -24.)] {
                 for i in 0..9 {
@@ -92,6 +105,9 @@ pub fn group(name: &str) -> Vec<Sprite> {
         }
         "icons" => {
             let mut icon = |name: String, m: &Model| out.push(shoot(name, m, icon_view(SCALE, 31., 74.)));
+            for p in relics::PLACES {
+                icon(format!("place-{p}"), &relics::place(p));
+            }
             for r in relics::RELICS {
                 icon(format!("relic-{r}"), &relics::relic(r));
             }
@@ -131,7 +147,7 @@ pub fn interface(out: &Path) {
         let view = View { frame: [-rx, -ry, rx, ry], samples: 3, ..icon_view(scale, 0., tilt) };
         Bitmap::from(&render(m, view))
     };
-    for (name, m) in [("ram", beasts::ram()), ("vixen", beasts::vixen()), ("owl", beasts::owl()), ("toad", beasts::toad()), ("magpie", beasts::magpie())] {
+    for (name, m) in [("ram", beasts::ram()), ("vixen", beasts::vixen()), ("owl", beasts::owl()), ("toad", beasts::toad()), ("hare", beasts::hare()), ("magpie", beasts::magpie())] {
         flat(&m, 72., 76., 80., 2.5).save(&out.join(format!("beast-{name}.png")));
     }
     flat(&ui::panel(), 60., 60., 0., 2.).save(&out.join("panel.png"));
@@ -142,15 +158,15 @@ pub fn interface(out: &Path) {
     }
     // Skins of the heroes' balls, unrolled.
     let (w, h) = (192, 96);
-    let mut skins = Bitmap::new(w, h * 3);
-    for hero in 0..3 {
+    let mut skins = Bitmap::new(w, h * 4);
+    for (row, hero) in [0, 1, 4, 3].into_iter().enumerate() {
         for y in 0..h {
             for x in 0..w {
                 let (s, c) = ((x as f32 + 0.5) / w as f32 * 6.2832).sin_cos();
                 let (sb, cb) = ((y as f32 + 0.5) / h as f32 * 3.1416).sin_cos();
                 let c = ui::ball_skin(hero, v(c * sb, s * sb, cb));
                 let byte = |f: f32| (f.clamp(0., 1.).powf(1. / 2.2) * 255.) as u8;
-                skins.px[(hero * h + y) * w + x] = [byte(c.x), byte(c.y), byte(c.z), 255];
+                skins.px[(row * h + y) * w + x] = [byte(c.x), byte(c.y), byte(c.z), 255];
             }
         }
     }
@@ -159,4 +175,11 @@ pub fn interface(out: &Path) {
     let mut still = Model::new();
     still.put(&decor::lantern(&table::theme("moss")), V3::default());
     flat(&still, 20., 44., 60., 2.).save(&out.join("lantern.png"));
+}
+
+/// Scenery for both sides of the page.
+pub fn flank(id: &str, out: &Path) {
+    let mood = crate::render::Mood { key: v(0.62, 0.56, 0.5), sky: v(0.12, 0.15, 0.24), bounce: v(0.1, 0.08, 0.08) };
+    let view = View { tilt: 86., scale: 1.6, frame: [-80., -520., 80., 6.], samples: 2, ground: false, outline: 0.8, mood, only_lamp: None };
+    Bitmap::from(&render(&life::flank(id), view)).save(&out.join(format!("flank-{id}.png")));
 }

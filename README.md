@@ -4,7 +4,7 @@
   A pinball roguelike. The bell at the summit has stopped, and somebody small and round will have to climb.
 </p>
 
-![A fight in the Sleepless Forge](docs/forge.png)
+![A fight in the Sleepless Forge](docs/forge.webp)
 
 Gravity wants you back at the bottom. Every table is a chamber of the mountain, every way on is a door you have to
 _shoot_, and every creature on the way down is a bumper with opinions.
@@ -41,7 +41,7 @@ To update, run the same installer or command again. Your progress stays.
 
 Mouse buttons and touch work the flippers as well. All keys can be changed in the settings.
 
-![The Vixen offers a blessing](docs/blessing.png)
+![The Vixen offers a blessing](docs/blessing.webp)
 
 ## Build it yourself
 

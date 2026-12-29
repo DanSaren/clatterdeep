@@ -25,7 +25,7 @@ export class Sound {
   /** Browsers allow sound only after the first click or key. */
   unlock(): void {
     if (this.context) {
-      if (this.context.state === 'suspended' && !document.hidden) void this.context.resume();
+      if (this.context.state !== 'running' && !document.hidden) void this.context.resume();
       return;
     }
     try {

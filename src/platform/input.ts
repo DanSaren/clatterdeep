@@ -2,12 +2,21 @@ import type { Action, Settings } from './store.ts';
 
 export type Handler = (action: Action, down: boolean) => void;
 
+/** Mouse buttons by their bit in `PointerEvent.buttons`. */
+const MOUSE: [number, Action][] = [
+  [1, 'left'],
+  [2, 'right'],
+  [4, 'use'],
+];
+
 /** Keys, mouse, touch and gamepad, all told as the same few actions. */
 export class Input {
   private readonly settings: Settings;
   private readonly handler: Handler;
   private readonly held = new Map<string, Action>();
   private readonly pads = new Map<number, boolean>();
+  /** The mouse buttons as last seen. */
+  private buttons = 0;
   /** While a key is being chosen in the settings, it goes here instead. */
   capture: ((code: string) => void) | null = null;
 
@@ -34,7 +43,11 @@ export class Input {
     if (!action) return;
     if (!(e.target as HTMLElement).closest?.('button, input')) e.preventDefault();
     if (e.repeat || this.held.has(e.code)) return;
-    this.held.set(e.code, action);
+    this.press(e.code, action);
+  }
+
+  private press(code: string, action: Action): void {
+    this.held.set(code, action);
     this.handler(action, true);
   }
 
@@ -50,26 +63,36 @@ export class Input {
     for (const code of [...this.held.keys()]) this.release(code);
   }
 
-  /** The table itself is a button: its left half for the left flipper, its right for the right. */
+  /** The table itself is a button: its left half for the left flipper, its right for the right. A mouse has buttons of its own. */
   private pointer(stage: HTMLElement): void {
+    const onTable = (e: PointerEvent) => stage.contains(e.target as Node) && !(e.target as HTMLElement).closest('button');
     stage.addEventListener('contextmenu', (e) => e.preventDefault());
     stage.addEventListener('pointerdown', (e) => {
-      if ((e.target as HTMLElement).closest('button')) return;
+      if (!onTable(e)) return;
       e.preventDefault();
+      if (e.pointerType === 'mouse') return;
       const box = stage.getBoundingClientRect();
-      const mouse = e.pointerType === 'mouse';
-      const right = mouse ? e.button === 2 : e.clientX > box.left + box.width / 2;
-      const action: Action = mouse && e.button === 1 ? 'use' : right ? 'right' : 'left';
-      const code = `pointer-${e.pointerId}-${mouse ? e.button : 0}`;
-      this.held.set(code, action);
-      this.handler(action, true);
+      this.press(`touch-${e.pointerId}`, e.clientX > box.left + box.width / 2 ? 'right' : 'left');
     });
-    const up = (e: PointerEvent) => {
-      for (const code of [...this.held.keys()])
-        if (code.startsWith(`pointer-${e.pointerId}-`) && (e.pointerType !== 'mouse' || code.endsWith(`-${e.button}`))) this.release(code);
-    };
-    window.addEventListener('pointerup', up);
+    window.addEventListener('pointerup', (e) => this.release(`touch-${e.pointerId}`));
     window.addEventListener('pointercancel', () => this.letGo());
+    // While one mouse button is held, a second one going down or up is told as a mere move.
+    for (const type of ['pointerdown', 'pointermove', 'pointerup'] as const)
+      window.addEventListener(type, (e) => {
+        if (e.pointerType === 'mouse') this.mouse(e.buttons, onTable(e));
+      });
+  }
+
+  /** `buttons` has one bit for every mouse button that is down. */
+  private mouse(buttons: number, onTable: boolean): void {
+    const changed = buttons ^ this.buttons;
+    if (!changed) return;
+    this.buttons = buttons;
+    for (const [bit, action] of MOUSE) {
+      if (!(changed & bit)) continue;
+      if (!(buttons & bit)) this.release(`mouse-${bit}`);
+      else if (onTable) this.press(`mouse-${bit}`, action);
+    }
   }
 
   /** Gamepads have to be asked. */
@@ -92,10 +115,8 @@ export class Input {
         const id = pad.index * 100 + button;
         if (down === (this.pads.get(id) ?? false)) continue;
         this.pads.set(id, down);
-        if (down) {
-          this.held.set(`pad-${id}`, action);
-          this.handler(action, true);
-        } else this.release(`pad-${id}`);
+        if (down) this.press(`pad-${id}`, action);
+        else this.release(`pad-${id}`);
       }
     }
   }

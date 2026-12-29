@@ -1,5 +1,11 @@
 # Changes
 
+## 2.0.1
+
+- Both mouse buttons can be held at once, each keeping its own flipper up.
+- The browser version opens with its title sooner, loads the rest piece by piece, and a climb waits until its table can
+  be seen.
+
 ## 2.0.0
 
 The mountain has grown, and it has found its rhythm.

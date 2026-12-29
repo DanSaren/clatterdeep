@@ -55,6 +55,34 @@ const parts: Record<string, (page: Page) => Promise<void>> = {
     assert.ok((await state(page, (app) => app.run.seconds)) > before);
   },
 
+  /** Both mouse buttons at once: each holds its own flipper, whichever comes first and whichever is let go first. */
+  async mouse(page) {
+    await press(page, 'Climb');
+    await until('the table', () => state(page, (app) => app.mode === 'play'));
+    await page.mouse.move(640, 400);
+    const held = async (left: boolean, right: boolean): Promise<void> => {
+      await sleep(80);
+      assert.deepEqual(await state(page, (app) => app.run.chamber.world.flippers.slice(0, 2).map((f) => f.pressed)), [left, right]);
+    };
+    for (const first of ['left', 'right'] as const) {
+      const second = first === 'left' ? 'right' : 'left';
+      await page.mouse.down({ button: first });
+      await held(first === 'left', first === 'right');
+      await page.mouse.down({ button: second });
+      await held(true, true);
+      await page.mouse.move(660, 420);
+      await held(true, true);
+      await page.mouse.up({ button: first });
+      await held(second === 'left', second === 'right');
+      await page.mouse.down({ button: first });
+      await held(true, true);
+      await page.mouse.up({ button: second });
+      await held(first === 'left', first === 'right');
+      await page.mouse.up({ button: first });
+      await held(false, false);
+    }
+  },
+
   /** A blessing is chosen with the flipper keys; the climb goes on through a door. */
   async climb(page) {
     await press(page, 'Climb');

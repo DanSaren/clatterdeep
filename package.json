@@ -1,6 +1,6 @@
 {
   "name": "clatterdeep",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "description": "A pinball roguelike. Climb out of the mountain, one table at a time.",
   "license": "MIT",
   "private": true,

@@ -56,6 +56,7 @@ export class App implements Host {
   private readonly wound = h('div.wound');
   private readonly banner = h('div.banner');
   private readonly glory = h('div.glory', { 'aria-live': 'polite' });
+  private readonly waiting = h('p.waiting', { role: 'status' }, 'The table is being laid out …');
   private readonly flanks = new Flanks();
   private readonly watch = new Pace(() => this.thrift());
   private readonly scene = new Scene(this.canvas);
@@ -91,7 +92,7 @@ export class App implements Host {
       (name, step) => this.sound.cue(name, step),
     );
     this.tips = new Tips(this.profile, this.settings, () => this.save());
-    this.stage.append(this.canvas, this.hud.over, this.tips.root, this.toasts, this.banner, this.glory, this.wound);
+    this.stage.append(this.canvas, this.hud.over, this.tips.root, this.toasts, this.banner, this.glory, this.wound, this.waiting);
     root.replaceChildren(this.flanks.root, this.hud.left, this.stage, this.hud.right, this.offer.root, this.screens);
     tooltips(root);
     this.input = new Input(this.settings, (action, down) => this.act(action, down), this.stage);
@@ -120,15 +121,16 @@ export class App implements Host {
     this.run = this.attract();
   }
 
-  async start(): Promise<void> {
+  /** The title comes first. The table is laid out behind it as soon as its pictures are there. */
+  start(): Promise<void> {
     this.begin(this.run);
-    await this.fit();
     this.title();
     this.root.removeAttribute('aria-busy');
     requestAnimationFrame((now) => {
       this.last = now;
       this.frame(now);
     });
+    return this.fit();
   }
 
   // The page.
@@ -563,6 +565,7 @@ export class App implements Host {
         }
       }
     }
+    this.waiting.classList.toggle('shown', this.mode === 'play' && !scene.ready && !this.offer.open);
     // Behind the menus, every second picture will do; under a pause, none.
     this.beat = !this.beat;
     this.still = this.offer.open ? this.still + 1 : 0;

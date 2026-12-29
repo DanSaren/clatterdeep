@@ -168,8 +168,8 @@ fn main() {
             for y in 0..h {
                 for x in 0..w {
                     let d = [(0, 0), (1, 0), (0, 1), (1, 1)].iter().map(|(i, j)| base.near[(y * 2 + j) * base.w + x * 2 + i]).fold(-1e9, f32::max);
-                    // Two bytes: whole units and the rest.
-                    let d = (d.clamp(0., 1000.) * 64.) as u32;
+                    // Two bytes: whole units and the rest. A quarter of a unit is close enough, and packs twice as well.
+                    let d = (d.clamp(0., 1000.) * 64.) as u32 & !15;
                     near.px[y * w + x] = [(d >> 8) as u8, (d & 255) as u8, 0, 255];
                 }
             }

@@ -137,6 +137,11 @@ export class Scene {
     return this.run ? pictureOf(this.run.chamber.size).width : 696;
   }
 
+  /** Whether the pictures of the present table are there. */
+  get ready(): boolean {
+    return this.art !== null && this.art.id === this.run?.chamber.shell.id;
+  }
+
   /** The top of what is seen, in units of the picture. */
   get top(): number {
     return this.cam;
@@ -240,7 +245,7 @@ export class Scene {
     const { ctx, art, run } = this;
     if (!run) return;
     // Another table is being laid out: better dark for a moment than the wrong one.
-    if (!art || art.id !== run.chamber.shell.id) {
+    if (!art || !this.ready) {
       ctx.setTransform(1, 0, 0, 1, 0, 0);
       ctx.fillStyle = '#0b0a0f';
       ctx.fillRect(0, 0, this.canvas.width, this.canvas.height);

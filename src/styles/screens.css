@@ -13,11 +13,11 @@
   gap: 14px;
   padding: 20px;
   pointer-events: auto;
-  background: radial-gradient(ellipse at 50% 42%, #0b0a0f66, #0b0a0fb8 75%);
+  /* One plain shade: a gradient over the moving table is dear without a graphics card. */
+  background: #0b0a0f85;
 }
 .title .logo {
-  width: min(680px, 92vw);
-  filter: drop-shadow(0 10px 12px #000b);
+  width: min(700px, 94vw);
 }
 .motto {
   font-size: 21px;
@@ -358,7 +358,6 @@
   bottom: calc(100% + 2px);
   height: 230px;
   transform: translateX(-50%);
-  filter: drop-shadow(0 0 22px #000);
 }
 .offer.single {
   align-items: end;

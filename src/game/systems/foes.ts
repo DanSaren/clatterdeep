@@ -10,7 +10,7 @@ const DOWN = 3;
 
 export function toughness(c: Chamber): number {
   const { stage, seconds, toll } = c.climb;
-  return (1 + 0.13 * stage + 0.034 * stage * stage) * (1 + seconds / 1500) * (toll >= 1 ? 1.25 : 1);
+  return (1 + 0.13 * stage + 0.03 * stage * stage) * (1 + seconds / 1500) * (toll >= 1 ? 1.25 : 1);
 }
 
 export function spawn(c: Chamber, id: FoeId, x: number, y: number, affix: Affix | null = null): Foe {

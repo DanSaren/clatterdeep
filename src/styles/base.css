@@ -40,16 +40,30 @@ h3 {
   display: grid;
   grid-template-columns: 1fr var(--table, 600px) 1fr;
   justify-content: center;
-  --edge: calc(var(--table, 600px) / 2);
+}
+/* The rock beside the table, on two strips of its own: were it one picture under the table too,
+   the browser would paint it again with every frame. */
+#app::before,
+#app::after {
+  content: "";
+  position: fixed;
+  z-index: -1;
+  top: 0;
+  bottom: 0;
+  width: calc(50% - var(--table, 600px) / 2);
   background:
-    linear-gradient(
-      90deg,
-      #0b0a0f00 calc(50% - var(--edge) - 330px),
-      var(--night) calc(50% - var(--edge) + 2px),
-      var(--night) calc(50% + var(--edge) - 2px),
-      #0b0a0f00 calc(50% + var(--edge) + 330px)
-    ),
-    var(--around, none) center / cover;
+    linear-gradient(var(--to), #0b0a0f00 calc(100% - 330px), var(--night)),
+    var(--around, none) var(--from) / 100vw 100%;
+}
+#app::before {
+  --to: 90deg;
+  --from: left;
+  left: 0;
+}
+#app::after {
+  --to: -90deg;
+  --from: right;
+  right: 0;
 }
 #app[aria-busy] {
   place-content: center;

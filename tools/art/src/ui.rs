@@ -121,6 +121,23 @@ pub fn title() -> (Model, f32) {
             }
             if inside { -d } else { d }
         };
+        // Looked up from a fine grid instead of being worked out for every ray.
+        let (gx, gy) = (lo.0 - 5., lo.1 - 5.);
+        const FINE: f32 = 0.2;
+        let columns = ((hi.0 - gx + 6.) / FINE) as usize;
+        let rows = ((hi.1 - gy + 6.) / FINE) as usize;
+        let grid: Vec<f32> =
+            (0..columns * rows).map(|i| flat(gx + (i % columns) as f32 * FINE, gy + (i / columns) as f32 * FINE)).collect();
+        let flat = move |x: f32, y: f32| {
+            let u = ((x - gx) / FINE).clamp(0., columns as f32 - 1.01);
+            let w = ((y - gy) / FINE).clamp(0., rows as f32 - 1.01);
+            let (i, j) = (u as usize, w as usize);
+            let (fu, fw) = (u - i as f32, w - j as f32);
+            let g = |i: usize, j: usize| grid[j * columns + i];
+            let inside = (g(i, j) * (1. - fu) + g(i + 1, j) * fu) * (1. - fw) + (g(i, j + 1) * (1. - fu) + g(i + 1, j + 1) * fu) * fw;
+            // Outside the grid, at least the way back to it.
+            inside + (x - gx - u * FINE).abs().max((y - gy - w * FINE).abs())
+        };
         let flat = std::sync::Arc::new(flat);
         let form = |grow: f32, z0: f32, z1: f32, bevel: f32| {
             let f = flat.clone();

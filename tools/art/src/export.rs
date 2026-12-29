@@ -121,8 +121,9 @@ pub fn sign(out: &Path) {
 
 pub fn title(out: &Path) {
     let (title, half) = ui::title();
-    let view = View { frame: [-half - 8., -64., half + 8., 42.], samples: 3, ..icon_view(3., 0., 28.) };
-    Bitmap::from(&render(&title, view)).save(&out.join("title.png"));
+    let view = View { frame: [-half - 14., -64., half + 30., 50.], samples: 3, ground: true, ..icon_view(3., 0., 28.) };
+    // Standing on the page, so that it throws a shadow on it.
+    Bitmap::from(&render(&title.map(|s| s.at(v(0., 0., 5.))), view)).save(&out.join("title.png"));
 }
 
 pub fn interface(out: &Path) {

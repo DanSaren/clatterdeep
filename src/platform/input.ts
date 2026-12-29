@@ -25,11 +25,12 @@ export class Input {
       e.preventDefault();
       const take = this.capture;
       this.capture = null;
-      take(e.code);
+      take(trueCode(e));
       return;
     }
     if (e.ctrlKey || e.altKey || e.metaKey) return;
-    const action = (Object.keys(this.settings.keys) as Action[]).find((a) => this.settings.keys[a].includes(e.code));
+    const code = trueCode(e);
+    const action = (Object.keys(this.settings.keys) as Action[]).find((a) => this.settings.keys[a].includes(code));
     if (!action) return;
     if (!(e.target as HTMLElement).closest?.('button, input')) e.preventDefault();
     if (e.repeat || this.held.has(e.code)) return;
@@ -98,6 +99,13 @@ export class Input {
       }
     }
   }
+}
+
+/** On-screen keyboards and remote desktops send the right letter with no code, or with a wrong one. */
+function trueCode(e: KeyboardEvent): string {
+  if (e.code && !(e.code === 'Escape' && e.key !== 'Escape')) return e.code;
+  if (e.key === ' ') return 'Space';
+  return /^[a-z]$/i.test(e.key) ? `Key${e.key.toUpperCase()}` : e.key;
 }
 
 const NAMES: Record<string, string> = {

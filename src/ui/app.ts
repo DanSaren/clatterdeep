@@ -38,6 +38,12 @@ export class App implements Host {
   private readonly tips: Tips;
   private readonly sound: Sound;
   private readonly input: Input;
+  /** Pictures shown so far, to see how smoothly it runs. */
+  shown = 0;
+  private beat = false;
+  private hudIn = 0;
+  /** Set when the picture must be drawn again although nothing moves. */
+  private stale = true;
   /** Plays by itself behind the title. */
   private bot: Bot | null = null;
   private last = 0;
@@ -100,6 +106,7 @@ export class App implements Host {
     const height = Math.min(room, (innerWidth * 1026) / 696);
     this.root.style.setProperty('--table', `${Math.round((height * 696) / 1026)}px`);
     await this.scene.resize(Math.round(height), window.devicePixelRatio || 1);
+    this.stale = true;
   }
 
   open(screen: HTMLElement): void {
@@ -376,7 +383,12 @@ export class App implements Host {
         }
       }
       if (this.mode === 'play') {
-        this.hud.update(run);
+        // Ten times a second is as fast as anybody reads, and panels are dear to paint.
+        this.hudIn -= dt;
+        if (this.hudIn <= 0) {
+          this.hudIn = 0.1;
+          this.hud.update(run);
+        }
         this.tips.tick(run, dt);
         this.sound.heat(run.chamber.heat, run.offer !== null);
         if (run.tale) {
@@ -386,7 +398,13 @@ export class App implements Host {
         }
       }
     }
-    scene.draw(this.rest / TICK);
+    // Behind the menus, every second picture will do; under a pause, none.
+    this.beat = !this.beat;
+    if (this.mode === 'play' || (this.mode === 'title' && this.beat) || this.stale) {
+      this.stale = false;
+      scene.draw(this.rest / TICK);
+      this.shown++;
+    }
   }
 }
 

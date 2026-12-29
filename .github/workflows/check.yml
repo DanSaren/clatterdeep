@@ -27,7 +27,7 @@ jobs:
       - run: npm test
       - run: npm run e2e
       - uses: actions/upload-pages-artifact@v5
-        if: github.ref == 'refs/heads/main' && !github.event.repository.private
+        if: github.ref == 'refs/heads/main' && github.event.repository.has_pages
         with:
           path: dist
 
@@ -43,7 +43,7 @@ jobs:
           curl -fsS localhost:8080/icon-192.png | file - | grep -q PNG
 
   deploy:
-    if: github.ref == 'refs/heads/main' && !github.event.repository.private
+    if: github.ref == 'refs/heads/main' && github.event.repository.has_pages
     needs: [site, container]
     runs-on: ubuntu-latest
     permissions:

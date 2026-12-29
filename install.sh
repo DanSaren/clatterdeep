@@ -16,7 +16,7 @@ say() { printf '%s\n' "$*"; }
 fail() { printf 'Clatterdeep: %s\n' "$*" >&2; exit 1; }
 
 [ "$(uname -s)" = Linux ] || fail "this script is for Linux. For Windows, get the installer from the releases page."
-[ "$(uname -m)" = x86_64 ] || fail "there is no build for $(uname -m) yet. The web version works everywhere: https://dansaren.github.io/clatterdeep/"
+[ "$(uname -m)" = x86_64 ] || fail "there is no build for $(uname -m) yet. clatterdeep.html from the releases page plays in any browser."
 command -v curl >/dev/null || fail "curl is needed."
 
 work=$(mktemp -d)

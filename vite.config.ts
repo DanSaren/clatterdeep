@@ -17,7 +17,10 @@ function offline(): Plugin {
       this.emitFile({
         type: 'asset',
         fileName: 'sw.js',
-        source: template.replace('__CACHE__', `clatterdeep-${hash}`).replace('__FILES__', JSON.stringify(files)),
+        source: template
+          .replace('__CACHE__', `clatterdeep-${hash}`)
+          .replace('__CORE__', JSON.stringify(files.filter((f) => !f.endsWith('.webp'))))
+          .replace('__REST__', JSON.stringify(files.filter((f) => f.endsWith('.webp')))),
       });
     },
   };

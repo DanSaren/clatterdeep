@@ -39,6 +39,8 @@ h3 {
   height: 100%;
   display: grid;
   grid-template-columns: 1fr var(--table, 600px) 1fr;
+  /* Keeps the strips behind the table in front of the page. */
+  isolation: isolate;
   justify-content: center;
 }
 /* The rock beside the table, on two strips of its own: were it one picture under the table too,

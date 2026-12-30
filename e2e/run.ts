@@ -83,6 +83,60 @@ const parts: Record<string, (page: Page) => Promise<void>> = {
     }
   },
 
+  /** Each slider turns down what its name says and nothing else, measured in the sound itself. */
+  async volume(page) {
+    await press(page, 'Climb');
+    await until('the table', () => state(page, (app) => app.mode === 'play'));
+    await page.keyboard.press('Escape');
+    await press(page, 'Settings');
+    /** How loud the music and one struck sound are right now. */
+    const levels = (): Promise<{ music: number; sounds: number }> =>
+      page.evaluate(async () => {
+        const { sound } = (window as never as { clatterdeep: { sound: Ears } }).clatterdeep;
+        type Ears = { context: AudioContext; effects: AudioNode; music: { out: AudioNode }; click(): void };
+        const wait = (ms: number) => new Promise((done) => setTimeout(done, ms));
+        const loudest = async (node: AudioNode, each: () => void): Promise<number> => {
+          const ear = sound.context.createAnalyser();
+          ear.fftSize = 16384;
+          node.connect(ear);
+          const heard = new Float32Array(ear.fftSize);
+          let most = 0;
+          await wait(500);
+          for (let i = 0; i < 8; i++) {
+            each();
+            await wait(200);
+            ear.getFloatTimeDomainData(heard);
+            for (const v of heard) most = Math.max(most, Math.abs(v));
+          }
+          node.disconnect(ear);
+          return most;
+        };
+        const [music, sounds] = await Promise.all([loudest(sound.music.out, () => {}), loudest(sound.effects, () => sound.click())]);
+        return { music, sounds };
+      });
+    const slide = async (name: string, times: number): Promise<void> => {
+      const slider = await page.evaluateHandle(
+        (name) => [...document.querySelectorAll('label')].find((l) => l.textContent === name)?.querySelector('input') as HTMLInputElement,
+        name,
+      );
+      await slider.focus();
+      for (let i = 0; i < times; i++) await page.keyboard.press('ArrowLeft');
+    };
+    const before = await levels();
+    assert.ok(before.music > 0.01 && before.sounds > 0.01, `something is heard: ${JSON.stringify(before)}`);
+    await slide('Music', 6);
+    const softer = await levels();
+    assert.ok(softer.music < before.music * 0.6, `softer music: ${JSON.stringify({ before, softer })}`);
+    assert.ok(softer.sounds > before.sounds * 0.8, `sounds as before: ${JSON.stringify({ before, softer })}`);
+    await slide('Music', 10);
+    const silent = await levels();
+    assert.ok(silent.music < 1e-4, `no music: ${JSON.stringify(silent)}`);
+    assert.ok(silent.sounds > before.sounds * 0.8, `sounds without music: ${JSON.stringify({ before, silent })}`);
+    console.log(
+      `  music ${[before, softer, silent].map((l) => l.music.toFixed(3)).join(' > ')}, sounds stay at ${silent.sounds.toFixed(3)}`,
+    );
+  },
+
   /** A blessing is chosen with the flipper keys; the climb goes on through a door. */
   async climb(page) {
     await press(page, 'Climb');

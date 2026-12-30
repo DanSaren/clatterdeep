@@ -1,5 +1,5 @@
 import type { Ball } from '../../physics/ball.ts';
-import { type Chamber, TICK } from '../chamber.ts';
+import { type Chamber, type Mind, TICK } from '../chamber.ts';
 import type { Foe } from '../entities.ts';
 import type { Element } from '../events.ts';
 import { heart } from './drops.ts';
@@ -50,13 +50,16 @@ export function chill(c: Chamber, foe: Foe, count: number): void {
   if (foe.burn.left > 0) steam(c, foe);
 }
 
+/** Whether a ball rolls right through somebody. */
+export const ploughs = (mind: Mind, foe: Foe): boolean => mind.plough > 0 && !foe.kind.guardian;
+
 /** A ball meets a foe. Says whether it bounces off. */
 export function strike(c: Chamber, ball: Ball, foe: Foe, speed: number): boolean {
   const { climb } = c;
   const { stats, bus, rng } = climb;
   if (foe.state === 'digs') return false;
-  if (foe.hurt < 0.07 && foe.hp > 0) return true;
   const mind = c.mind(ball);
+  if (foe.hurt < 0.07 && foe.hp > 0) return !ploughs(mind, foe);
   c.ring(25);
   if (foe.guard > 0) {
     const broke = climb.heroId === 'warden' || mind.charged || mind.plough > 0;
@@ -100,7 +103,7 @@ export function strike(c: Chamber, ball: Ball, foe: Foe, speed: number): boolean
     if (next) c.fling('rune', foe.x, foe.y, stats.might * 0.9, next, 0, -200);
   }
   // What falls no longer stands in the way.
-  return !foe.gone && !(mind.plough > 0 && !foe.kind.guardian);
+  return !foe.gone && !ploughs(mind, foe);
 }
 
 /** The same stroke touches the ball several times; it counts once. */

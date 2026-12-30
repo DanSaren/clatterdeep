@@ -20,10 +20,16 @@ export interface Ball {
   twist: number;
   /** Slings in a row, with nothing else in between. */
   slung: number;
+  /** Kicks in a row since a bat last had it: the table calms down by itself. */
+  kicked: number;
   r: number;
   /** Held balls do not move: in a shrine, in a gate, or on the plunger. */
   held: boolean;
   ride: Ride | null;
+  /** On its way up to the doors: weight pulls it along (ax, ay), and nothing stands in its way. */
+  rising: boolean;
+  ax: number;
+  ay: number;
   /** The rolling surface as a rotation matrix, row by row. Only for looks. */
   readonly spin: Float32Array;
 }
@@ -38,16 +44,20 @@ export function newBall(id: number, x: number, y: number, r: number): Ball {
     vy: 0,
     twist: 0,
     slung: 0,
+    kicked: 0,
     r,
     held: false,
     ride: null,
+    rising: false,
+    ax: 0,
+    ay: 0,
     spin: new Float32Array([1, 0, 0, 0, 1, 0, 0, 0, 1]),
   };
 }
 
 /** Rolls the surface along with the way travelled. */
 export function roll(ball: Ball, dx: number, dy: number): void {
-  const way = Math.hypot(dx, dy);
+  const way = Math.sqrt(dx * dx + dy * dy);
   if (way < 1e-4) return;
   const angle = way / ball.r;
   // The axis lies on the table, square to the direction of travel.

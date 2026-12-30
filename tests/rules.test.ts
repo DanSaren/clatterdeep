@@ -18,14 +18,15 @@ import { derive, type Pack } from '../src/game/stats.ts';
 import { launchSpeed } from '../src/game/systems/balls.ts';
 import { EARLY, until } from '../src/game/systems/blasts.ts';
 import { flipped } from '../src/game/systems/blessings.ts';
+import { throwOut } from '../src/game/systems/drops.ts';
 import { spawn } from '../src/game/systems/foes.ts';
 import { notes } from '../src/game/systems/rhythm.ts';
 import { BALL_RADIUS, type Shell } from '../src/game/tables/shape.ts';
 import { SHELLS } from '../src/game/tables/shells.ts';
-import { newBall } from '../src/physics/ball.ts';
+import { type Ball, newBall } from '../src/physics/ball.ts';
 import { TOP_SPEED, World } from '../src/physics/world.ts';
 
-const silent = { body: () => true, wall() {}, flipper() {} };
+const silent = { solid: () => true, body: () => true, wall() {}, flipper() {} };
 
 const TABLES: Shell[] = Object.values(SHELLS);
 
@@ -91,6 +92,150 @@ test('two slings never play with a ball for ever', () => {
       assert.ok(seconds < 8, `${shell.id}: ${seconds.toFixed(1)} s between the slings`);
     }
   }
+});
+
+test('when the last foe falls, the ball turns at once and falls up to a door, wherever it is', () => {
+  const rng = new Rng(11);
+  for (const [stage, route] of [
+    [0, ['moss']],
+    [1, ['moss']],
+    [6, ['moss', 'garden']],
+    [11, ['moss', 'library', 'forge']],
+    [16, ['moss', 'garden', 'forge', 'frost']],
+  ] as const)
+    for (let n = 0; n < 12; n++) {
+      const run = new Run(newProfile(), 50 + n);
+      run.n.route = [...route];
+      run.jump(stage);
+      const c = run.chamber;
+      const ball = c.waiting as Ball;
+      // Every third time nothing is in play yet.
+      if (n % 3) {
+        c.waiting = null;
+        ball.held = false;
+        ball.x = rng.range(70, c.size.right - 50);
+        ball.y = rng.range(200, c.size.drain - 60);
+        ball.vx = rng.range(-1500, 1500);
+        ball.vy = rng.range(-1500, 1500);
+      }
+      let [vx, vy] = [0, 0];
+      run.bus.on((e) => {
+        if (e.type === 'quiet') [vx, vy] = [ball.vx, ball.vy];
+      });
+      run.jump(stage, true);
+      assert.equal(c.phase, 'quiet');
+      assert.ok(ball.rising);
+      let ticks = 0;
+      if (ball.y < c.size.hearth && ball.x > 150 && ball.x < c.size.right - 150) {
+        run.tick();
+        assert.ok(Math.hypot(ball.vx - vx, ball.vy - vy) < 110, `it keeps the swing it had: ${vx},${vy} to ${ball.vx},${ball.vy}`);
+      }
+      while (c.phase === 'quiet') {
+        const [x, y, v] = [ball.x, ball.y, Math.hypot(ball.vx, ball.vy)];
+        run.tick();
+        ticks++;
+        assert.ok(ticks < 240, `${c.shell.id} ${n}: still under way at ${ball.x}, ${ball.y}`);
+        if (c.phase === 'quiet') assert.ok(Math.hypot(ball.x - x, ball.y - y) < v / 60 + 4, 'it never jumps');
+      }
+      assert.ok(run.offer !== null || run.stage > stage);
+    }
+});
+
+test('a stroke of a bat sends the rising ball to the next door, and four in turn wake a shut one', () => {
+  const at = (doors: number): Run => {
+    for (let seed = 1; ; seed++) {
+      const run = new Run(newProfile(), seed);
+      const ball = run.chamber.waiting as Ball;
+      run.chamber.waiting = null;
+      ball.held = false;
+      ball.x = 300;
+      ball.y = 900;
+      run.jump(0, true);
+      if (run.chamber.gates.length === doors) return run;
+    }
+  };
+  const three = at(3).chamber;
+  const from = three.heading;
+  three.press(-1, true);
+  three.press(-1, false);
+  assert.equal(three.heading, Math.max(0, from - 1));
+  three.press(1, true);
+  three.press(1, false);
+  assert.equal(three.heading, Math.max(0, from - 1) + 1);
+  const run = at(2);
+  const c = run.chamber;
+  for (const side of [-1, 1, -1, 1] as const) {
+    c.press(side, true);
+    run.tick();
+    c.press(side, false);
+    run.tick();
+  }
+  assert.equal(c.gates.length, 3);
+  assert.equal(c.gates[c.heading]?.reward.kind, 'hidden');
+  while (c.phase === 'quiet') run.tick();
+  assert.equal(run.offer?.source, 'guardian');
+});
+
+test('nothing that was won is left behind when the ball goes up', () => {
+  const run = new Run(newProfile(), 4);
+  const c = run.chamber;
+  let relics = 0;
+  run.bus.on((e) => void (e.type === 'relic' && relics++));
+  run.reward('hundred', 300, 500);
+  for (let i = 0; i < 12; i++) throwOut(c, 'gold', 60 + i * 40, 1000, 5);
+  let happened = false;
+  c.soon(30, () => {
+    happened = true;
+  });
+  const before = run.gold;
+  run.jump(0, true);
+  while (run.chamber === c && !run.offer) run.tick();
+  assert.equal(relics, 1);
+  assert.ok(run.gold >= before + 60, `${run.gold - before} gold`);
+  assert.ok(happened);
+});
+
+test('whatever lets a ball through never throws it, and whoever comes up under it lets it out gently', () => {
+  const still = { ...silent, solid: () => false, body: () => false };
+  const world = new World(SHELLS.moss, still);
+  const stone = { x: 300, y: 560, r: 20, bounce: 0.5, kick: 300 };
+  world.bodies.add(stone);
+  const ball = newBall(1, 300, 500, BALL_RADIUS);
+  ball.vy = 400;
+  world.balls = [ball];
+  for (let i = 0; i < 60 && ball.y < 640; i++) {
+    const { y, vy } = ball;
+    world.advance(1 / 60);
+    assert.ok(ball.y - y < vy / 60 + 3, `thrown from ${y} to ${ball.y}`);
+  }
+  const solid = new World(SHELLS.moss, silent);
+  solid.gravity = 0;
+  const foe = { ...stone, y: 500 };
+  solid.bodies.add(foe);
+  const lying = newBall(2, 303, 503, BALL_RADIUS);
+  solid.balls = [lying];
+  for (let i = 0; i < 30; i++) {
+    const { x, y } = lying;
+    solid.advance(1 / 60);
+    assert.ok(Math.hypot(lying.x - x, lying.y - y) < 15);
+  }
+  assert.ok(Math.hypot(lying.x - foe.x, lying.y - foe.y) > foe.r + BALL_RADIUS - 7, 'it is out');
+});
+
+test('a bumper answers a soft and a hard ball nearly alike', () => {
+  const leaves = (speed: number): number => {
+    const world = new World(SHELLS.moss, silent);
+    world.gravity = 0;
+    world.bodies.add({ x: 300, y: 500, r: 22, bounce: 0.42, kick: 500 });
+    const ball = newBall(1, 300, 560, BALL_RADIUS);
+    ball.vy = -speed;
+    world.balls = [ball];
+    while (ball.vy < 0) world.advance(1 / 480);
+    assert.ok(Math.abs(ball.vx) < 1, 'and straight back where it came from');
+    return ball.vy;
+  };
+  const [soft, hard] = [leaves(150), leaves(1200)];
+  assert.ok(hard > soft && hard < soft * 1.5, `${soft.toFixed(0)} and ${hard.toFixed(0)}`);
 });
 
 test('no ball lies still, and none bounces for minutes without a flipper', () => {

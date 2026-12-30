@@ -16,7 +16,7 @@ const SUMMIT = 15;
 
 export function toughness(c: Chamber): number {
   const { stage, seconds, toll } = c.climb;
-  return (1 + 0.17 * stage + 0.052 * stage * stage) * (1 + seconds / 1500) * (toll >= 1 ? 1.25 : 1);
+  return (1 + 0.17 * stage + 0.06 * stage * stage) * (1 + seconds / 1500) * (toll >= 1 ? 1.25 : 1);
 }
 
 export function spawn(c: Chamber, id: FoeId, x: number, y: number, affix: Affix | null = null, named: NamedId | null = null): Foe {
@@ -34,9 +34,9 @@ export function spawn(c: Chamber, id: FoeId, x: number, y: number, affix: Affix 
     x,
     y,
     r: kind.radius * (affix ? 1.18 : 1) * (own?.size ?? 1),
-    // Everything down here is a bumper at heart.
-    bounce: 0.8,
-    kick: kind.guardian ? 300 : 260,
+    // Everything down here is a bumper at heart, though a soft one.
+    bounce: 0.62,
+    kick: kind.guardian ? 230 : 170,
     hp,
     maxHp: hp,
     guard: (kind.guard ?? 0) + (affix === 'warded' ? 2 : 0),
@@ -61,7 +61,7 @@ export function spawn(c: Chamber, id: FoeId, x: number, y: number, affix: Affix 
     gone: false,
     hurt: 9,
   };
-  c.foes.push(foe);
+  c.foes = [...c.foes, foe];
   c.world.bodies.add(foe);
   if (kind.sings) foe.spitIn = 3;
   c.climb.bus.emit({ type: 'spawn', foe });
@@ -73,7 +73,7 @@ export function foesTick(c: Chamber): void {
   // While somebody chants, everybody listens.
   if (c.chant) {
     for (const foe of c.foes) foe.hurt += TICK;
-    c.foes = c.foes.filter((f) => !f.gone);
+    c.foes = c.living;
     return;
   }
   gripTick(c);
@@ -110,7 +110,7 @@ export function foesTick(c: Chamber): void {
     if (foe.kind.sings && foe.state === 'walks') sing(c, foe, foe.kind.sings);
     if (foe.kind.mends && !foe.gone) mend(c, foe, foe.kind.mends);
   }
-  if (c.foes.some((f) => f.gone)) c.foes = c.foes.filter((f) => !f.gone);
+  c.foes = c.living;
 }
 
 function enter(foe: Foe, state: Foe['state']): void {
@@ -143,8 +143,9 @@ function walk(c: Chamber, foe: Foe, pace: number): void {
 function part(foe: Foe, x: number, y: number, reach: number, firm: number): void {
   const dx = foe.x - x || (foe.phase > 3 ? 0.5 : -0.5);
   const dy = foe.y - y;
-  const d = Math.hypot(dx, dy);
-  if (d >= reach) return;
+  const gap = dx * dx + dy * dy;
+  if (gap >= reach * reach) return;
+  const d = Math.sqrt(gap);
   const push = (reach - d) * firm;
   foe.x += (dx / d) * push + (Math.abs(dx) < 6 && dy < 0 ? Math.sign(dx) * 0.6 : 0);
   foe.y += (dy / d) * push;
@@ -242,10 +243,10 @@ function guardian(c: Chamber, foe: Foe): void {
   }
   foe.broodIn -= TICK;
   if (foe.broodIn <= 0) {
-    foe.broodIn = 15;
-    if (c.living.length < 7)
-      for (let i = 0; i < g.broodSize; i++)
-        spawn(c, g.brood, c.size.centre + (i - (g.broodSize - 1) / 2) * 90 + rng.range(-12, 12), 340 + rng.range(0, 50));
+    foe.broodIn = 13;
+    if (c.living.length < 9)
+      for (let i = 0; i < g.broodSize + 1; i++)
+        spawn(c, g.brood, c.size.centre + (i - g.broodSize / 2) * 84 + rng.range(-12, 12), 340 + rng.range(0, 50));
   }
   if (g.spits) spit(c, foe, g.spits);
 }

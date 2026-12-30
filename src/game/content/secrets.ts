@@ -37,8 +37,8 @@ export const SECRETS: readonly Secret[] = [
   {
     id: 'hidden',
     name: 'The Third Door',
-    hint: 'When the doors stand open, there is no need to rush.',
-    truth: 'Five bumpers in the quiet after a fight wake a door that was shut.',
+    hint: 'A shut door only wants to be knocked at, with both hands.',
+    truth: 'Left, right, left, right on the bats while the ball falls towards the doors wakes one that was shut.',
   },
   {
     id: 'hundred',

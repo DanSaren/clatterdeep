@@ -58,7 +58,7 @@ const parts: Record<string, (page: Page) => Promise<void>> = {
   /** Both mouse buttons at once: each holds its own flipper, whichever comes first and whichever is let go first. */
   async mouse(page) {
     await press(page, 'Climb');
-    await until('the table', () => state(page, (app) => app.mode === 'play'));
+    await until('the table', () => state(page, (app) => app.run.seconds > 0));
     await page.mouse.move(640, 400);
     const held = async (left: boolean, right: boolean): Promise<void> => {
       await sleep(80);
@@ -137,7 +137,7 @@ const parts: Record<string, (page: Page) => Promise<void>> = {
     );
   },
 
-  /** A blessing is chosen with the flipper keys; the climb goes on through a door. */
+  /** The ball falls up to a door, a blessing is chosen with the flipper keys, and the climb goes on. */
   async climb(page) {
     await press(page, 'Climb');
     await page.evaluate(() => {
@@ -145,12 +145,7 @@ const parts: Record<string, (page: Page) => Promise<void>> = {
       run.owed = 1;
       run.jump(0, true);
     });
-    await until('open doors', () => state(page, (app) => app.run.chamber.phase === 'quiet'));
-    await page.evaluate(() => {
-      const { run } = (window as never as Win).clatterdeep;
-      const gate = run.chamber.gates[0];
-      if (gate) run.enter(gate);
-    });
+    // The ball finds its way up to a door without any help.
     await page.waitForSelector('.veil:not([hidden]) .card');
     // The cards are dealt first, and a chosen one has its moment.
     await sleep(DEALT);

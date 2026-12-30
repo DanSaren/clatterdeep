@@ -46,8 +46,9 @@ export class Tips {
         'Strike the foes with the ball. Every shot from a flipper throws light at the lowest one, and a clean one throws two.',
       );
     } else if (e.type === 'level') this.teach('shrine', 'You have earned a blessing. Shoot the ball into the lit shrine to choose it.');
-    else if (e.type === 'quiet' && run.stage === 0)
-      this.teach('gates', 'All quiet. Shoot the ball through a door: each one shows its gift.');
+    else if (e.type === 'quiet')
+      // A name of its own: whoever knows the old doors should hear of this as well.
+      this.teach('ascent', 'All quiet, and up is down. Tap a flipper to send the ball to the next door on that side.');
     else if (e.type === 'ready') this.teach('ability', `The lantern is full. ${this.key('use')} calls ${run.hero.ability.name}.`);
     else if (e.type === 'windup')
       this.teach(

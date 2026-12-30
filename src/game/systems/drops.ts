@@ -51,6 +51,7 @@ export function scatter(c: Chamber, foe: Foe): void {
 
 export function dropsTick(c: Chamber): void {
   const { reach } = c.climb.stats;
+  // All quiet: everything that lies about comes along.
   const calm = c.phase !== 'play';
   for (const d of c.drops) {
     d.age += TICK;
@@ -64,18 +65,18 @@ export function dropsTick(c: Chamber): void {
     }
     let taker: { x: number; y: number } | null = null;
     let near = d.homing || calm ? 1e9 : reach;
-    if (d.age > 0.35)
+    if (d.age > 0.35 || calm)
       for (const ball of c.world.balls) {
         if (ball === c.waiting && !calm) continue;
-        const gap = Math.hypot(ball.x - d.x, ball.y - d.y);
-        if (gap < near) {
-          near = gap;
-          taker = ball;
-        }
+        const dx = ball.x - d.x;
+        const dy = ball.y - d.y;
+        if (dx * dx + dy * dy >= near * near) continue;
+        near = Math.sqrt(dx * dx + dy * dy);
+        taker = ball;
       }
     if (taker) {
       d.homing = true;
-      const speed = 260 + d.age * 260;
+      const speed = 260 + d.age * 260 + (calm ? 300 + c.quiet * 900 : 0);
       const gap = near || 1;
       d.vx = ((taker.x - d.x) / gap) * speed;
       d.vy = ((taker.y - d.y) / gap) * speed;
@@ -90,6 +91,11 @@ export function dropsTick(c: Chamber): void {
     d.y = Math.max(96, d.y + d.vy * TICK);
   }
   if (c.drops.some((d) => d.gone)) c.drops = c.drops.filter((d) => !d.gone);
+}
+
+/** Nothing that was earned is left behind. */
+export function takeAll(c: Chamber): void {
+  for (const d of c.drops) take(c, d);
 }
 
 function take(c: Chamber, d: Drop): void {

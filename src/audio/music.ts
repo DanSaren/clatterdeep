@@ -1,3 +1,4 @@
+import { breathe } from '../core/work.ts';
 import type { PlaceId } from '../game/tables/shape.ts';
 import type { SoundName } from './foundry.ts';
 import { type Note, read, TUNES } from './score.ts';
@@ -16,6 +17,11 @@ const part = (line: string): Part => {
 /** How far ahead notes are laid down. Long enough for a busy page, short enough to follow the game. */
 const AHEAD = 0.45;
 
+/** How much shorter a step is while a guardian is about. */
+const FASTER = 0.86;
+/** A note rings on for a moment after its time. */
+const REST = 0.75;
+
 /** Plays the tune of a place. The deeper the trouble, the more of the band joins in. */
 export class Music {
   private readonly context: AudioContext;
@@ -27,6 +33,8 @@ export class Music {
   private place: PlaceId | null = null;
   private mode = 0;
   private step = 0;
+  /** Whether every note of the tune lies ready. */
+  private ready = false;
   private next = 0;
 
   constructor(context: AudioContext, voices: Voices, to: AudioNode) {
@@ -74,6 +82,40 @@ export class Music {
     this.parts = { lead: part(tune.lead.line), second: part(tune.second.line), bass: part(tune.bass) };
     this.step = 0;
     this.next = this.context.currentTime + 0.25;
+    this.ready = false;
+    void this.rehearse(place);
+  }
+
+  /** Works out every note of a tune before it begins, so that none has to be made in the middle of a fight. */
+  private async rehearse(place: PlaceId): Promise<void> {
+    const { parts } = this;
+    const tune = TUNES[place];
+    if (!parts) return;
+    for (const pace of [1, FASTER]) {
+      const step = tune.step * pace;
+      for (const [part, voice, lower] of [
+        [parts.lead, tune.lead.voice, false],
+        [parts.lead, 'pluck', true],
+        [parts.second, tune.second.voice, false],
+        [parts.bass, 'bass', false],
+      ] as const) {
+        // The low string joins in only where a guardian sits.
+        if (lower && pace === 1) continue;
+        for (const note of part.notes.values()) {
+          await breathe();
+          if (this.place !== place) return;
+          this.sound(voice, lower ? note.pitch - 12 : note.pitch, note.length * step);
+        }
+      }
+      // The slow tune can begin. The quick one is learnt while it plays.
+      this.ready = true;
+    }
+  }
+
+  private sound(voice: SoundName, pitch: number, length: number): AudioBuffer | null {
+    // Instruments are tuned to A4, except the low ones.
+    const base = voice === 'pluck' ? -12 : voice === 'bass' ? -24 : 0;
+    return this.voices.prepared(voice, 2 ** ((pitch - base) / 12), length + REST);
   }
 
   heat(value: number, muffled: boolean): void {
@@ -87,11 +129,11 @@ export class Music {
 
   private fill(): void {
     const { context, parts, place } = this;
-    if (!parts || !place || context.state !== 'running' || this.out.gain.value <= 0) return;
+    if (!this.ready || !parts || !place || context.state !== 'running' || this.out.gain.value <= 0) return;
     // After a pause the band starts again from here, instead of catching up all at once.
     if (this.next < context.currentTime) this.next = context.currentTime + 0.05;
     const tune = TUNES[place];
-    const length = tune.step * (this.mode ? 0.86 : 1);
+    const length = tune.step * (this.mode ? FASTER : 1);
     const beat = (pattern: string): string | undefined => {
       const words = pattern.split(' ');
       return words[this.step % words.length];
@@ -114,7 +156,8 @@ export class Music {
         [tune.bell, tune.metal, 0.5, this.layers.metal],
       ] as const) {
         const stroke = beat(pattern);
-        if (stroke === 'x' || stroke === 'o') this.strike(voice, 1, at, layer, stroke === 'x' ? volume : volume * 0.45);
+        if (stroke === 'x' || stroke === 'o')
+          this.strike(this.voices.prepared(voice, 1), at, layer, stroke === 'x' ? volume : volume * 0.45);
       }
       this.step++;
       this.next += length;
@@ -122,14 +165,14 @@ export class Music {
   }
 
   private note(voice: SoundName, note: Note, step: number, at: number, to: AudioNode, volume: number): void {
-    // Instruments are tuned to A4, except the low ones.
-    const base = voice === 'pluck' ? -12 : voice === 'bass' ? -24 : 0;
-    this.strike(voice, 2 ** ((note.pitch - base) / 12), at, to, volume, note.length * step + 0.25);
+    const length = note.length * step;
+    this.strike(this.sound(voice, note.pitch, length), at, to, volume, length + 0.25);
   }
 
-  private strike(voice: SoundName, rate: number, at: number, to: AudioNode, volume: number, length = 9): void {
+  private strike(buffer: AudioBuffer | null, at: number, to: AudioNode, volume: number, length = 9): void {
+    if (!buffer) return;
     const source = this.context.createBufferSource();
-    source.buffer = this.voices.prepared(voice, rate, length < 9 ? length + 0.5 : 99);
+    source.buffer = buffer;
     const gain = this.context.createGain();
     gain.gain.setValueAtTime(volume * (0.9 + Math.random() * 0.14), at);
     if (length < 9) gain.gain.setTargetAtTime(0, at + length, 0.09);

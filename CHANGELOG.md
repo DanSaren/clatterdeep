@@ -1,5 +1,23 @@
 # Changes
 
+## 2.1.0
+
+**A truer ball.** Rolling over a lit rune, or over somebody just digging out, could throw the ball a good way ahead. It
+no longer does. Bumpers, slings and foes now send it off at much the same speed however it came in, spin wears off
+sooner, the lanes beside the slings lead quietly down to the bats, and a ball that is thrown to and fro for long calms
+down by itself.
+
+**Up is down.** When the last foe falls the ball turns at once and falls up to a door, on a curve that begins with the
+swing it had, over everything that stands in the way. Its swing picks the door. A stroke of either bat sends it to the
+next one on that side. Everything still lying about comes along, and coffers nobody reached open by themselves. The
+secret of the third door is another one now.
+
+**More company.** About half as many foes again in every chamber, in larger groups that come sooner the higher you
+climb, larger broods, and guardians with more life. Levels ask for a little more light.
+
+**Smoother.** Tables and creatures are made ready in a workshop beside the game instead of in the middle of a fight,
+music and sounds are worked out before they are needed, and a picture leaves far less behind to sweep up.
+
 ## 2.0.1
 
 - Both mouse buttons can be held at once, each keeping its own flipper up.

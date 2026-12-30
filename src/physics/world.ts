@@ -5,8 +5,11 @@ import { nearest } from './geometry.ts';
 
 export const STEP = 1 / 480;
 export const GRAVITY = 820;
-export const TOP_SPEED = 2300;
+export const TOP_SPEED = 2000;
 const CELL = 40;
+/** Steps between two looks around, and how far a ball can come in that time, with room to spare. */
+const SIGHT = 8;
+const AFAR = (TOP_SPEED * 1.2 * SIGHT) / 480 + 8;
 
 /** Anything round the ball can run into: bumpers, stones, creatures. */
 export interface Body {
@@ -15,7 +18,7 @@ export interface Body {
   r: number;
   /** Share of the speed that is given back. */
   bounce: number;
-  /** Speed added on every touch. */
+  /** Speed added by a touch: all of it to a slow ball, less to a quick one. */
   kick: number;
 }
 
@@ -31,6 +34,8 @@ interface Feel {
 
 /** What the rules want to know about. */
 export interface Contacts {
+  /** Whether a body is there for this ball at all, or lets it roll through. */
+  solid(ball: Ball, body: Body): boolean;
   /** Says whether the ball bounces off (true) or ploughs through (false). */
   body(ball: Ball, body: Body, speed: number): boolean;
   wall(ball: Ball, wall: Wall | null, speed: number, kicked: boolean): void;
@@ -46,24 +51,38 @@ interface Segment {
   readonly thick: number;
   readonly wall: Wall | null;
   readonly kicks: boolean;
+  readonly feel: Feel;
 }
 
 const FEEL: Record<Wall['kind'] | 'rock', Feel> = {
-  rock: { give: 0.56, tires: 0.18, grip: 0.12 },
-  guide: { give: 0.4, tires: 0.12, grip: 0.04 },
-  rubber: { give: 0.86, tires: 0.3, grip: 0.3 },
+  rock: { give: 0.5, tires: 0.18, grip: 0.1 },
+  guide: { give: 0.28, tires: 0.12, grip: 0.04 },
+  rubber: { give: 0.76, tires: 0.3, grip: 0.2 },
   stone: { give: 0.64, tires: 0.2, grip: 0.12 },
   post: { give: 0.4, tires: 0.1, grip: 0.05 },
   lane: { give: 0.36, tires: 0.1, grip: 0.02 },
 };
-const BAT: Feel = { give: 0.52, tires: 0.17, grip: 0.38 };
+/** The sides of a sling that do not kick guide a ball down to the bat. */
+const FLANK: Feel = { give: 0.26, tires: 0.1, grip: 0.04 };
+const BAT: Feel = { give: 0.5, tires: 0.17, grip: 0.3 };
 const ROUND: Feel = { give: 1, tires: 0.12, grip: 0.16 };
-const SLING_KICK = 560;
+/** How fast a ball leaves a sling: touched softly, and struck hard. */
+const SLING = [330, 520] as const;
+const HARD = 600;
+/** A body takes this much of its kick from a ball that comes at full speed: whatever comes in, the way out feels alike. */
+const FULL = 1500;
+/** Spin wears off quickly, so that a ball goes where the eye expects it. */
+const WEAR = 2.6;
+/** No honest touch goes deeper than this in one step. Whatever does has grown up under the ball, and lets it out gently. */
+const DEEP = 5;
+const EASE = 1.1;
 /** Below this a touch is dead, so that a ball can lie still; up to the second it wakes little by little. */
 const DEAD = 40;
 const AWAKE = 130;
 /** A ball no wider than this fits the launch lane. */
 const LANE_FIT = 15;
+/** How high a ball floats on its way to the doors. */
+const HOVER = 34;
 
 /** Balls, flippers and walls. Knows nothing of hearts or gold. */
 export class World {
@@ -74,15 +93,17 @@ export class World {
   flipperPower = 1;
   /** Bumpers, slings and creatures kick harder while a combo runs. */
   spirit = 1;
-  /** Pulls every free ball, for updraughts and open gates. */
-  pull: ((ball: Ball) => readonly [number, number]) | null = null;
   private readonly contacts: Contacts;
   private readonly columns: number;
   private readonly rows: number;
   private readonly cells: Segment[][];
   /** Beyond this lies the lane of the plunger. */
   private readonly wall: number;
+  private readonly left: number;
+  private readonly floor: number;
   private rest = 0;
+  /** Bodies within reach of the ball that is being moved, and whose turn it is. */
+  private readonly near: Body[] = [];
 
   constructor(shell: Shell, contacts: Contacts) {
     this.contacts = contacts;
@@ -91,6 +112,8 @@ export class World {
     this.rows = Math.ceil(size.height / CELL) + 1;
     this.cells = Array.from({ length: this.columns * this.rows }, () => []);
     this.wall = size.wall;
+    this.left = size.left;
+    this.floor = size.drain;
     this.flippers = shell.flippers.map((spec) => new Flipper(spec));
     this.chain(shell.bounds, 0, true, null);
     for (const wall of shell.walls) this.chain(wall.points, wall.thick, wall.closed ?? false, wall);
@@ -101,7 +124,9 @@ export class World {
     for (let i = 0; i < count; i++) {
       const [ax, ay] = points[i] as readonly [number, number];
       const [bx, by] = points[(i + 1) % points.length] as readonly [number, number];
-      const segment = { ax, ay, bx, by, thick, wall, kicks: wall?.kick?.edge === i };
+      const kicks = wall?.kick?.edge === i;
+      const feel = wall?.kick && !kicks ? FLANK : FEEL[wall?.kind ?? 'rock'];
+      const segment: Segment = { ax, ay, bx, by, thick, wall, kicks, feel };
       const reach = thick + 30;
       for (let row = this.row(Math.min(ay, by) - reach); row <= this.row(Math.max(ay, by) + reach); row++)
         for (let column = this.column(Math.min(ax, bx) - reach); column <= this.column(Math.max(ax, bx) + reach); column++) {
@@ -126,19 +151,37 @@ export class World {
   advance(seconds: number): void {
     this.rest += seconds;
     while (this.rest >= STEP) {
-      this.rest -= STEP;
-      this.step();
+      // A few steps at a time: so far a ball sees at once.
+      const steps = Math.min(SIGHT, Math.floor(this.rest / STEP + 1e-6));
+      this.look();
+      for (let i = 0; i < steps; i++) this.step();
+      this.rest = Math.max(0, this.rest - steps * STEP);
     }
   }
 
+  /** Of all that stands on the table, only what a ball could reach before the next look is worth measuring at every step. */
+  private look(): void {
+    this.near.length = 0;
+    for (const body of this.bodies)
+      for (const ball of this.balls) {
+        if (ball.held || ball.ride || ball.rising) continue;
+        const reach = ball.r + body.r + AFAR;
+        if (Math.abs(ball.x - body.x) > reach || Math.abs(ball.y - body.y) > reach) continue;
+        this.near.push(body);
+        break;
+      }
+  }
+
   private step(): void {
-    for (const flipper of this.flippers) flipper.step(STEP, this.flipperPower);
+    const { flippers } = this;
+    for (let i = 0; i < flippers.length; i++) (flippers[i] as Flipper).step(STEP, this.flipperPower);
     // Contacts may add or remove balls, so walk over the list as it was.
     const balls = this.balls;
     for (let i = 0; i < balls.length; i++) {
       const ball = balls[i] as Ball;
       if (ball.held) continue;
-      if (ball.ride) this.follow(ball);
+      if (ball.rising) this.rise(ball);
+      else if (ball.ride) this.follow(ball);
       else this.move(ball);
     }
     for (let i = 0; i < balls.length; i++) for (let j = i + 1; j < balls.length; j++) collideBalls(balls[i] as Ball, balls[j] as Ball);
@@ -161,14 +204,31 @@ export class World {
     ball.twist = 0;
   }
 
+  /** Over everything that stands on the table; only its outer edge still holds. */
+  private rise(ball: Ball): void {
+    ball.vx += ball.ax * STEP;
+    ball.vy += ball.ay * STEP;
+    const dx = ball.vx * STEP;
+    const dy = ball.vy * STEP;
+    ball.x += dx;
+    ball.y += dy;
+    ball.z += (HOVER - ball.z) * 5 * STEP;
+    roll(ball, dx, dy);
+    const low = this.left + ball.r;
+    const high = this.wall + 36 - ball.r;
+    if (ball.x < low || ball.x > high) {
+      ball.x = ball.x < low ? low : high;
+      ball.vx *= (ball.x === low) === ball.vx < 0 ? -0.5 : 1;
+    }
+    if (ball.y > this.floor) {
+      ball.y = this.floor;
+      if (ball.vy > 0) ball.vy *= -0.3;
+    }
+  }
+
   private move(ball: Ball): void {
     ball.vy += this.gravity * STEP;
-    const pull = this.pull?.(ball);
-    if (pull) {
-      ball.vx += pull[0] * STEP;
-      ball.vy += pull[1] * STEP;
-    }
-    const speed = Math.hypot(ball.vx, ball.vy);
+    const speed = Math.sqrt(ball.vx * ball.vx + ball.vy * ball.vy);
     const drag = 1 - 0.05 * STEP;
     const limit = speed > TOP_SPEED ? TOP_SPEED / speed : drag;
     ball.vx *= limit;
@@ -180,11 +240,11 @@ export class World {
     roll(ball, dx, dy);
     if (ball.twist) {
       turn(ball, ball.twist * STEP);
-      ball.twist *= 1 - 1.1 * STEP;
+      ball.twist *= 1 - WEAR * STEP;
     }
     this.hitWalls(ball);
-    for (const flipper of this.flippers) this.hitFlipper(ball, flipper);
-    for (const body of this.bodies) this.hitBody(ball, body);
+    for (let i = 0; i < this.flippers.length; i++) this.hitFlipper(ball, this.flippers[i] as Flipper);
+    for (let i = 0; i < this.near.length; i++) this.hitBody(ball, this.near[i] as Body);
   }
 
   private hitWalls(ball: Ball): void {
@@ -207,11 +267,12 @@ export class World {
       const into = -(ball.vx * nx + ball.vy * ny);
       if (into <= 0) continue;
       const kicked = s.kicks && t > 0.05 && t < 0.95 && into > 45;
-      const feel = FEEL[s.wall?.kind ?? 'rock'];
+      const { feel } = s;
       bounce(ball, nx, ny, 0, 0, feel);
       if (kicked) {
         // Two slings face each other: each answer is weaker, or a ball would dance between them for ever.
-        const more = Math.max(0, SLING_KICK * this.spirit * 0.62 ** ball.slung++ - into * feel.give);
+        const kick = SLING[0] + (SLING[1] - SLING[0]) * Math.min(1, into / HARD);
+        const more = Math.max(0, kick * this.spirit * 0.62 ** ball.slung++ - into * feel.give);
         ball.vx += nx * more;
         ball.vy += ny * more;
       }
@@ -230,7 +291,7 @@ export class World {
     const py = y + (ty - y) * t;
     let nx = ball.x - px;
     let ny = ball.y - py;
-    const d = Math.hypot(nx, ny);
+    const d = Math.sqrt(nx * nx + ny * ny);
     const reach = ball.r + flipper.radiusAt(t);
     if (d >= reach || d === 0) return;
     nx /= d;
@@ -243,6 +304,7 @@ export class World {
     const sx = -flipper.omega * cy;
     const sy = flipper.omega * cx;
     ball.slung = 0;
+    ball.kicked = 0;
     const into = bounce(ball, nx, ny, sx, sy, BAT);
     if (into > 0 && (Math.abs(flipper.omega) > 2 || into > 120)) this.contacts.flipper(ball, flipper, into, t);
   }
@@ -251,22 +313,36 @@ export class World {
     let nx = ball.x - body.x;
     let ny = ball.y - body.y;
     const reach = ball.r + body.r;
-    if (nx > reach || nx < -reach || ny > reach || ny < -reach) return;
-    const d = Math.hypot(nx, ny);
-    if (d >= reach || d === 0) return;
+    const gap = nx * nx + ny * ny;
+    // Somebody may have fallen since the last look.
+    if (gap >= reach * reach || gap === 0 || !this.bodies.has(body)) return;
+    const d = Math.sqrt(gap);
     nx /= d;
     ny /= d;
     const into = -(ball.vx * nx + ball.vy * ny);
-    const bounces = into <= 0 || this.contacts.body(ball, body, Math.max(into, Math.hypot(ball.vx, ball.vy) * 0.5));
-    if (!bounces || ball.held) return;
+    const solid = this.contacts.solid(ball, body);
+    if (solid && reach - d > DEEP) {
+      ball.x += nx * EASE;
+      ball.y += ny * EASE;
+      if (into > 0) {
+        ball.vx += nx * into;
+        ball.vy += ny * into;
+      }
+      return;
+    }
+    if (into > 0) {
+      const speed = Math.sqrt(ball.vx * ball.vx + ball.vy * ball.vy);
+      if (!this.contacts.body(ball, body, Math.max(into, speed * 0.5)) || ball.held) return;
+    } else if (!solid) return;
     ball.x = body.x + nx * reach;
     ball.y = body.y + ny * reach;
     if (into <= 0) return;
     ball.slung = 0;
     bounce(ball, nx, ny, 0, 0, ROUND, body.bounce);
-    // The kick is never quite straight, so a ball cannot be caught between two of them.
-    const askew = Math.sin(ball.x * 12.9 + ball.y * 78.2) * 0.12;
-    const kick = body.kick * this.spirit;
+    // The first kicks are true. Only a ball that is thrown to and fro for long is sent a little askew, and ever more softly.
+    const long = ball.kicked++;
+    const askew = Math.sin(ball.x * 12.9 + ball.y * 78.2) * Math.min(0.14, Math.max(0, long - 2) * 0.03);
+    const kick = body.kick * this.spirit * (1 - 0.5 * Math.min(1, into / FULL)) * Math.max(0.4, 1 - 0.09 * long);
     ball.vx += (nx - ny * askew) * kick;
     ball.vy += (ny + nx * askew) * kick;
   }

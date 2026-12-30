@@ -6,8 +6,8 @@
 
 ![Rosamund, the rose who was promised a visit](docs/garden.webp)
 
-Gravity wants you back at the bottom. Every table is a chamber of the mountain, every way on is a door you have to
-_shoot_, and every creature on the way down is a bumper with opinions.
+Gravity wants you back at the bottom. Every table is a chamber of the mountain, every way on is a door
+at the top, and every creature on the way down is a bumper with opinions.
 
 - **Real pinball underneath.** Flippers you can trap, aim and pass on, slingshots, orbits, a mine track, nudging, and a
   tilt if you overdo it.

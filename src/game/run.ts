@@ -12,6 +12,7 @@ import { Bus, type Element } from './events.ts';
 import { type Choice, type Offer, offerBoons, offerMarket, offerRelics, pickRelic, randomBeast } from './offers.ts';
 import type { Profile } from './profile.ts';
 import { boonValue, derive, type Pack, type Stats } from './stats.ts';
+import { ascend } from './systems/ascent.ts';
 import { heart, throwOut } from './systems/drops.ts';
 import { coffer } from './systems/props.ts';
 import { cleared, planWaves } from './systems/waves.ts';
@@ -19,7 +20,7 @@ import type { PlaceId } from './tables/shape.ts';
 import type { TableId } from './tables/shells.ts';
 
 export { STAGES };
-export const sparksFor = (level: number): number => 9 + level * 6;
+export const sparksFor = (level: number): number => 13 + level * 9;
 const GLOW = 100;
 /** A wound leaves a moment to breathe. */
 const MERCY = 0.9;
@@ -335,7 +336,7 @@ export class Run implements Climb {
     const { n } = this;
     n.felled[foe.kind.id] = (n.felled[foe.kind.id] ?? 0) + 1;
     n.felledTotal++;
-    n.kindness += 0.004 + 0.05 * this.hurt;
+    n.kindness += 0.003 + 0.032 * this.hurt;
     if (n.kindness >= 1 && this.hurt > 0) {
       n.kindness = 0;
       this.chamber.drops.push(heart(foe.x, foe.y));
@@ -382,6 +383,7 @@ export class Run implements Climb {
     if (!free || n.doorWoken || chamber.waves.guardian) return;
     n.doorWoken = true;
     chamber.gates = [...chamber.gates, { x: free[0], y: free[1], reward: { kind: 'hidden' } }];
+    chamber.heading = chamber.gates.length - 1;
     this.secret('hidden');
   }
 
@@ -440,6 +442,7 @@ export class Run implements Climb {
       const [x, y] = chamber.size.gates[places[i] as number] as readonly [number, number];
       return { x, y, reward };
     });
+    ascend(chamber);
     this.bus.emit({ type: 'quiet', gates: chamber.gates });
   }
 

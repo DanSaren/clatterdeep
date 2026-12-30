@@ -1,21 +1,26 @@
 import { clamp, lerp, TAU } from '../core/vec.ts';
+import { rush } from '../core/work.ts';
 import type { Chamber } from '../game/chamber.ts';
 import { BEASTS } from '../game/content/boons.ts';
-import { AFFIXES } from '../game/content/foes.ts';
+import { AFFIXES, FOES, type FoeId } from '../game/content/foes.ts';
 import { FUSE, NAMED } from '../game/content/named.ts';
-import { CHAMBERS, PLACES } from '../game/content/places.ts';
-import type { Foe, PropState, Reward } from '../game/entities.ts';
+import { CHAMBERS, onward, PLACES, STAGES } from '../game/content/places.ts';
+import type { Drop, Foe, Gate, PropState, Reward } from '../game/entities.ts';
+import type { Element } from '../game/events.ts';
 import type { Run } from '../game/run.ts';
 import { LIFT } from '../game/systems/foes.ts';
 import { age, isShut, untouched } from '../game/systems/named.ts';
 import { chestPrice } from '../game/systems/props.ts';
 import type { Ball } from '../physics/ball.ts';
+import type { Flipper } from '../physics/flipper.ts';
 import { air, beat, blows, Emblem } from './ambience.ts';
-import { loadTable, type PlaceArt, picture, Sheet, surface, type Tint } from './assets.ts';
+import { type Cutout, loadTable, type PlaceArt, picture, Sheet, surface, type Tint } from './assets.ts';
 import { BallPainter } from './ballart.ts';
 import { BallView } from './ballview.ts';
-import { Critters } from './critters.ts';
+import { Cast } from './cast.ts';
+import { type Critter, Critters } from './critters.ts';
 import { Effects, stamp } from './fx.ts';
+import { write } from './letters.ts';
 import { react } from './reactions.ts';
 import { beam, circle, light } from './shapes.ts';
 import { COS, pictureOf, px, py, WINDOW } from './view.ts';
@@ -30,23 +35,6 @@ export const REWARD_ART: Record<Reward['kind'], { icon: string; label: string; c
   guardian: { icon: 'relic-crown', label: 'Onward', colour: '#ffe9a8' },
   hidden: { icon: 'relic-moon', label: 'Hidden', colour: '#c0a8ff' },
 };
-
-/** The rock beside the table, a few points wide: stretched over the page it is soft by itself. */
-function backdrop(table: HTMLCanvasElement): string {
-  const [canvas, ctx] = surface(24, 16);
-  ctx.imageSmoothingQuality = 'high';
-  ctx.drawImage(table, 0, table.height * 0.1, table.width, table.height * 0.8, 0, 0, 24, 16);
-  ctx.fillStyle = 'rgba(11,10,15,.74)';
-  ctx.fillRect(0, 0, 24, 16);
-  // In two steps, so that no single point keeps its corners.
-  const [middle, first] = surface(96, 60);
-  first.imageSmoothingQuality = 'high';
-  first.drawImage(canvas, 0, 0, 96, 60);
-  const [large, soft] = surface(640, 400);
-  soft.imageSmoothingQuality = 'high';
-  soft.drawImage(middle, 0, 0, 640, 400);
-  return large.toDataURL('image/jpeg', 0.8);
-}
 
 /** What a door gives, in as few words as fit under it. */
 function promise(reward: Reward): string {
@@ -73,10 +61,55 @@ function promise(reward: Reward): string {
 /** The light a bumper gives when it is struck. */
 const BUMP = { moss: '#ff8a3c', forge: '#ff8a3c', frost: '#6cc8ff', library: '#7cc8ff', garden: '#ff8ad0' } as const;
 
-interface Actor {
-  readonly y: number;
-  readonly paint: () => void;
-}
+/** Names of sprites, written down once instead of glued together for every picture. */
+const numbered = (name: string, count: number): readonly string[] => Array.from({ length: count }, (_, i) => `${name}-${i}`);
+const SPINNER = numbered('spinner', 6);
+const COIN = numbered('coin', 6);
+const PLUNGER = numbered('plunger', 5);
+const FLY = ['fly-0', 'fly-1', 'fly-2', 'fly-1'] as const;
+const BATS = {
+  'bat-l': numbered('bat-l', 9),
+  'bat-r': numbered('bat-r', 9),
+  'small-l': numbered('small-l', 9),
+  'small-r': numbered('small-r', 9),
+};
+const RUNES = { asleep: numbered('rune-0', 4), glowing: numbered('rune-1', 4) };
+const POSES = Object.fromEntries(
+  Object.keys(FOES).map((id) => [id, { walks: numbered(id, 6), strikes: `${id}-strike`, winds: numbered(`${id}-strike`, 2) }]),
+) as Record<FoeId, { readonly walks: readonly string[]; readonly strikes: string; readonly winds: readonly string[] }>;
+
+/** What flies: its colour, and how long a tail it has. */
+const FLYING: Record<Element, string> = {
+  storm: '#8fb8ff',
+  fire: '#ff8a30',
+  frost: '#9fe0ff',
+  moss: '#a0e060',
+  arrow: '#ffe2a0',
+  rune: '#7cf0ff',
+  lamp: '#ffcf6a',
+  beat: '#ff8ad0',
+  iron: '#ffffff',
+};
+const TAIL: Partial<Record<Element, number>> = { arrow: 34, lamp: 30 };
+/** Lines of light are drawn twice or three times: wide and faint, then thin and bright. */
+const TRAIL = [
+  [9, 0.32],
+  [3, 1],
+] as const;
+const WALL = [
+  [16, 0.2],
+  [8, 0.45],
+  [3, 0.95],
+] as const;
+/** The lamps beside the doors. */
+const LAMPS = [-151, 175] as const;
+
+/** On the track, or on its way to a door: over everything else. */
+const isAloft = (ball: Ball): boolean => ball.ride !== null || ball.rising;
+const isOpen = (c: Chamber, x: number): boolean => {
+  for (const g of c.gates) if (g.x === x) return true;
+  return false;
+};
 
 /** Draws one climb. It listens, it never decides. */
 export class Scene {
@@ -96,6 +129,7 @@ export class Scene {
   private balls: BallView | null = null;
   private readonly emblem = new Emblem();
   private readonly critters = new Critters();
+  private readonly cast = new Cast();
   /** How far the eye has gone down a tall table, in units of the picture, and how quickly it goes. */
   private cam = 0;
   private camSpeed = 0;
@@ -105,6 +139,8 @@ export class Scene {
   private readonly before = new Map<number, { x: number; y: number; z: number }>();
   private scale = 0;
   private wanted = '';
+  /** How far between two ticks the picture lies, from 0 to 1. */
+  private alpha = 0;
   private run: Run | null = null;
   private off: () => void = () => {};
   private readonly shadow: HTMLCanvasElement;
@@ -169,25 +205,33 @@ export class Scene {
     if (this.wanted === key) return;
     this.wanted = key;
     const { scale } = this;
-    const [art, icons, skins] = await Promise.all([loadTable(id as PlaceArt['id'], scale), picture('icons'), picture('balls')]);
+    // Until the table is there nothing moves, so nothing has to be spared.
+    rush(!this.ready);
+    const [art, icons, skins] = await Promise.all([
+      loadTable(id as PlaceArt['id'], scale),
+      this.icons ?? Sheet.load('icons', scale, 'none'),
+      picture('balls'),
+    ]);
     if (this.wanted !== key) return;
+    rush(false);
     this.balls ??= new BallView(new BallPainter(skins));
-    this.icons ??= new Sheet('icons', icons, scale);
+    this.icons = icons;
     this.art = art;
     this.dusk = 1;
     this.canvas.width = art.table.width;
     this.canvas.height = Math.round(WINDOW * scale);
     this.look(true);
-    this.onPlace(backdrop(art.table));
+    this.onPlace(art.around);
+    // The next one is painted at leisure, long before the doors open.
+    this.ahead();
   }
 
-  /** Paints the next table ahead of time, while the doors stand open. */
-  ahead(): void {
+  /** Paints the next table ahead of time, or both that the way may lead to. */
+  private ahead(): void {
     const { run } = this;
-    if (!run) return;
-    const step = run.stage % CHAMBERS;
-    if (step < CHAMBERS - 1) void loadTable(run.tableOf(run.stage + 1), this.scale);
-    else for (const g of run.chamber.gates) if (g.reward.kind === 'guardian') void loadTable(PLACES[g.reward.to].tables[0], this.scale);
+    if (!run || run.stage >= STAGES - 1) return;
+    if (run.stage % CHAMBERS < CHAMBERS - 1) void loadTable(run.tableOf(run.stage + 1), this.scale);
+    else for (const to of onward(run.route)) void loadTable(PLACES[to].tables[0], this.scale);
   }
 
   /** The eye follows the ball up a tall table, and is back before the ball is. */
@@ -244,6 +288,7 @@ export class Scene {
   draw(alpha: number): void {
     const { ctx, art, run } = this;
     if (!run) return;
+    this.alpha = alpha;
     // Another table is being laid out: better dark for a moment than the wrong one.
     if (!art || !this.ready) {
       ctx.setTransform(1, 0, 0, 1, 0, 0);
@@ -272,14 +317,14 @@ export class Scene {
     this.emblem.draw(ctx, c, s);
     this.fx.under(ctx, s);
     this.balls?.pool(ctx, c, run, s);
-    this.actors(c, run, art, alpha);
+    this.actors(c, run, art);
     this.lamps(c, art);
     air(ctx, art.place, this.time, s, art.table.width / s, this.cam);
     beat(ctx, c, s);
     blows(ctx, c, this.time, s);
     this.fly(c, art);
     this.fx.draw(ctx, s, art.local, this.icons);
-    if (c.phase === 'quiet') this.signs(c);
+    if (c.phase !== 'play') this.signs(c);
     if (this.dusk > 0) {
       ctx.setTransform(1, 0, 0, 1, 0, 0);
       ctx.globalAlpha = this.dusk ** 1.4;
@@ -307,7 +352,7 @@ export class Scene {
     for (const foe of c.foes) this.menace(foe);
     const mouth = c.shell.rail.path[0] as readonly [number, number, number];
     this.insert(art, mouth[0], mouth[1] + 62, c.phase === 'play' && c.living.length > 3, pulse);
-    for (const g of c.gates) this.insert(art, g.x, 142, true, pulse);
+    for (const g of c.gates) this.insert(art, g.x, 142, g === c.gates[c.heading], pulse);
     for (const p of c.patches) {
       const k = Math.min(1, p.left);
       ctx.globalCompositeOperation = 'lighter';
@@ -357,8 +402,7 @@ export class Scene {
     this.glow('#ffd84a', fly.x, fly.y, 22, 62 + 8 * Math.sin(this.time * 9));
     ctx.globalAlpha = 1;
     ctx.globalCompositeOperation = 'source-over';
-    const wing = Math.floor(this.time * 26) % 4;
-    art.things.draw(ctx, `fly-${wing === 3 ? 1 : wing}`, px(fly.x), py(fly.y, 14), 1.25);
+    art.things.draw(ctx, FLY[Math.floor(this.time * 26) % 4] as string, px(fly.x), py(fly.y, 14), 1.25);
     if (Math.random() < 0.6) this.fx.spray(fly.x, fly.y, 26, 1, '#ffe08a', 30, { life: 0.9, weight: 40, kind: 'ember', size: 4 });
   }
 
@@ -406,21 +450,12 @@ export class Scene {
     const s = this.scale;
     ctx.globalCompositeOperation = 'lighter';
     ctx.lineCap = 'round';
-    for (const [width, colour, a] of [
-      [16, edge, 0.2],
-      [8, edge, 0.45],
-      [3, core, 0.95],
-    ] as const) {
+    ctx.beginPath();
+    for (let i = 0; i <= 12; i++) ctx.lineTo(px(lerp(x0, x1, i / 12)) * s, (py(y, 8) + Math.sin(i * 1.7 + this.time * 6) * 2.2) * s);
+    for (const [width, a] of WALL) {
       ctx.globalAlpha = a * k * (0.85 + 0.15 * Math.sin(this.time * 12));
       ctx.lineWidth = width * s;
-      ctx.strokeStyle = colour;
-      ctx.beginPath();
-      for (let i = 0; i <= 12; i++) {
-        const x = lerp(x0, x1, i / 12);
-        const wave = Math.sin(i * 1.7 + this.time * 6) * 2.2;
-        if (i) ctx.lineTo(px(x) * s, (py(y, 8) + wave) * s);
-        else ctx.moveTo(px(x) * s, (py(y, 8) + wave) * s);
-      }
+      ctx.strokeStyle = width > 3 ? edge : core;
       ctx.stroke();
     }
     ctx.globalAlpha = 1;
@@ -432,76 +467,91 @@ export class Scene {
     this.ctx.drawImage(light(colour), (px(x) - r) * s, (py(y, z) - r * 0.86) * s, r * 2 * s, r * 1.72 * s);
   }
 
-  private actors(c: Chamber, run: Run, art: PlaceArt, alpha: number): void {
-    const { ctx } = this;
-    for (const [x, y] of c.size.gates) if (!c.gates.some((g) => g.x === x)) art.local.draw(ctx, 'door', px(x), py(y - 7));
-    const list: Actor[] = art.cutouts.map((cut) => ({ y: cut.foot, paint: () => ctx.drawImage(cut.image, cut.x, cut.y) }));
-    this.critters.each((y, draw) => void list.push({ y, paint: () => draw(ctx, art) }));
-    if (!run.owed && !c.shrineHolds) {
-      const [x, y] = c.shell.shrine;
-      list.push({ y: y + 6, paint: () => art.local.draw(ctx, 'door', px(x), py(y + 6), 0.82, 0.66) });
-    }
-    for (const prop of c.props) list.push({ y: prop.y, paint: () => this.prop(c, art, prop) });
-    for (const foe of c.foes) if (!foe.gone) list.push({ y: foe.y, paint: () => this.foe(c, art, foe) });
-    c.shell.spinners.forEach((spinner, i) => {
-      const frame = Math.floor(this.time * 30 * (this.spin[i] ?? 0)) % 6;
-      list.push({ y: spinner.y, paint: () => art.things.draw(ctx, `spinner-${frame}`, px(spinner.x), py(spinner.y)) });
-    });
-    for (const d of c.drops)
-      list.push({
-        y: d.y,
-        paint: () => {
-          const name = d.kind === 'gold' ? `coin-${Math.floor(this.time * 9 + d.x) % 6}` : d.kind === 'spark' ? 'mote' : 'heart';
-          const big = d.kind === 'heart' ? 1.5 : 1 + Math.min(0.7, d.value * 0.05);
-          art.things.draw(ctx, name, px(d.x), py(d.y, d.z + (d.kind === 'gold' ? 0 : 3 + Math.sin(this.time * 5 + d.x) * 2)), big);
-        },
-      });
-    const flying: Ball[] = [];
-    const rolling: Ball[] = [];
-    for (const ball of c.world.balls) (ball.ride ? flying : rolling).push(ball);
-    for (const ball of rolling) list.push({ y: ball.y - 4, paint: () => this.ball(c, run, art, ball, alpha) });
-    c.world.flippers.forEach((flipper, i) => {
-      const { spec } = flipper;
-      // What rests on a bat stands behind it; what has slipped past stands in front.
-      const near = rolling.reduce<Ball | null>(
-        (best, b) => (Math.abs(b.x - spec.x) < spec.length + 16 && (!best || b.y > best.y) ? b : best),
-        null,
-      );
-      const line = near ? spec.y + Math.tan(flipper.angle) * (near.x - spec.x) : spec.y;
-      list.push({ y: line, paint: () => this.bat(c, art, i) });
-    });
-    const drawn = Math.round(c.draw * 4);
-    const [lx, ly] = c.size.launch;
-    list.push({ y: ly + 15, paint: () => art.things.draw(ctx, `plunger-${drawn}`, px(lx), py(ly + 17)) });
-    list.sort((a, b) => a.y - b.y);
-    for (const actor of list) actor.paint();
+  private actors(c: Chamber, run: Run, art: PlaceArt): void {
+    const { ctx, cast } = this;
+    for (const [x, y] of c.size.gates) if (!isOpen(c, x)) art.local.draw(ctx, 'door', px(x), py(y - 7));
+    for (const cut of art.cutouts) cast.add(cut.foot, this.paintCutout, cut);
+    for (const k of this.critters.list) cast.add(k.y, this.paintCritter, k);
+    if (!run.owed && !c.shrineHolds) cast.add(c.shell.shrine[1] + 6, this.paintShrineDoor, c);
+    for (const prop of c.props) cast.add(prop.y, this.paintProp, prop);
+    for (const foe of c.foes) if (!foe.gone) cast.add(foe.y, this.paintFoe, foe);
+    for (let i = 0; i < c.shell.spinners.length; i++) cast.add((c.shell.spinners[i] as { y: number }).y, this.paintSpinner, i);
+    for (const d of c.drops) cast.add(d.y, this.paintDrop, d);
+    for (const ball of c.world.balls) if (!isAloft(ball)) cast.add(ball.y - 4, this.paintBall, ball);
+    const { flippers } = c.world;
+    for (let i = 0; i < flippers.length; i++) cast.add(this.lineOf(c, flippers[i] as Flipper), this.paintBat, i);
+    cast.add(c.size.launch[1] + 15, this.paintPlunger, c);
+    cast.play();
     for (const m of c.missiles) this.missile(art, m);
-    ctx.drawImage(art.rail, 0, 0);
-    for (const ball of flying) this.ball(c, run, art, ball, alpha);
+    ctx.drawImage(art.rail.image, art.rail.x, art.rail.y);
+    for (const ball of c.world.balls) if (isAloft(ball)) this.paintBall(ball);
   }
 
-  private bat(c: Chamber, art: PlaceArt, i: number): void {
-    const flipper = c.world.flippers[i] as Chamber['world']['flippers'][number];
+  /** What rests on a bat stands behind it; what has slipped past stands in front. */
+  private lineOf(c: Chamber, flipper: Flipper): number {
     const { spec } = flipper;
-    const name = `${spec.length > 70 ? 'bat' : 'small'}-${spec.side === -1 ? 'l' : 'r'}-${Math.round(flipper.lift * 8)}`;
+    let near: Ball | null = null;
+    for (const b of c.world.balls) if (!isAloft(b) && Math.abs(b.x - spec.x) < spec.length + 16 && (!near || b.y > near.y)) near = b;
+    return near ? spec.y + Math.tan(flipper.angle) * (near.x - spec.x) : spec.y;
+  }
+
+  // One painter for everything that stands on the table. They are made once, with the scene.
+
+  private readonly paintCutout = (cut: Cutout): void => this.ctx.drawImage(cut.image, cut.x, cut.y);
+
+  private readonly paintCritter = (k: Critter): void => {
+    const up = Math.sin(k.t * Math.PI) * 16;
+    this.art?.local.draw(this.ctx, k.t < 1 ? 'critter-1' : 'critter-0', px(k.x), py(k.y, up), 1.15);
+  };
+
+  private readonly paintShrineDoor = (c: Chamber): void => {
+    const [x, y] = c.shell.shrine;
+    this.art?.local.draw(this.ctx, 'door', px(x), py(y + 6), 0.82, 0.66);
+  };
+
+  private readonly paintSpinner = (i: number): void => {
+    const spinner = this.run?.chamber.shell.spinners[i];
+    const frame = Math.floor(this.time * 30 * (this.spin[i] ?? 0)) % 6;
+    if (spinner) this.art?.things.draw(this.ctx, SPINNER[frame] as string, px(spinner.x), py(spinner.y));
+  };
+
+  private readonly paintDrop = (d: Drop): void => {
+    const name = d.kind === 'gold' ? (COIN[Math.floor(this.time * 9 + d.x) % 6] as string) : d.kind === 'spark' ? 'mote' : 'heart';
+    const big = d.kind === 'heart' ? 1.5 : 1 + Math.min(0.7, d.value * 0.05);
+    this.art?.things.draw(this.ctx, name, px(d.x), py(d.y, d.z + (d.kind === 'gold' ? 0 : 3 + Math.sin(this.time * 5 + d.x) * 2)), big);
+  };
+
+  private readonly paintPlunger = (c: Chamber): void => {
+    const [x, y] = c.size.launch;
+    this.art?.things.draw(this.ctx, PLUNGER[Math.round(c.draw * 4)] as string, px(x), py(y + 17));
+  };
+
+  private readonly paintBat = (i: number): void => {
+    const { ctx, art } = this;
+    const c = this.run?.chamber;
+    const flipper = c?.world.flippers[i];
+    if (!c || !art || !flipper) return;
+    const { spec } = flipper;
+    const bats = BATS[`${spec.length > 70 ? 'bat' : 'small'}-${spec.side === -1 ? 'l' : 'r'}`];
     const stuck = (c.gummed[i] as number) > 0;
     const tint: Tint = c.tilted > 0 ? 'dark' : stuck && art.place === 'frost' ? 'ice' : 'plain';
-    art.things.draw(this.ctx, name, px(spec.x), py(spec.y), 1, 1, tint);
+    art.things.draw(ctx, bats[Math.round(flipper.lift * 8)] as string, px(spec.x), py(spec.y), 1, 1, tint);
     if (stuck) {
       const at = c.flipperPoint(i);
-      art.local.draw(this.ctx, 'shot', px(at.x), py(at.y, 14), 1.7, 1.2);
+      art.local.draw(ctx, 'shot', px(at.x), py(at.y, 14), 1.7, 1.2);
     }
-  }
+  };
 
-  private ball(c: Chamber, run: Run, art: PlaceArt, ball: Ball, alpha: number): void {
-    if (!this.balls) return;
+  private readonly paintBall = (ball: Ball): void => {
+    const { run, art, alpha } = this;
+    if (!this.balls || !run || !art) return;
     const seat = this.before.get(ball.id);
-    const near = seat && Math.hypot(seat.x - ball.x, seat.y - ball.y) < 60;
+    const near = seat && Math.abs(seat.x - ball.x) + Math.abs(seat.y - ball.y) < 60;
     const x = near ? lerp(seat.x, ball.x, alpha) : ball.x;
     const y = near ? lerp(seat.y, ball.y, alpha) : ball.y;
     const z = near ? lerp(seat.z, ball.z, alpha) : ball.z;
-    this.balls.draw(this.ctx, c, run, art, ball, x, y, z, this.time);
-  }
+    this.balls.draw(this.ctx, run.chamber, run, art, ball, x, y, z, this.time);
+  };
 
   private missile(art: PlaceArt, m: Chamber['missiles'][number]): void {
     const { ctx } = this;
@@ -511,33 +561,20 @@ export class Scene {
       art.local.draw(ctx, 'shot', px(m.x), py(m.y, 10 + Math.sin(m.age * 6) * 3), 1.25);
       return;
     }
-    const colour = {
-      storm: '#8fb8ff',
-      fire: '#ff8a30',
-      frost: '#9fe0ff',
-      moss: '#a0e060',
-      arrow: '#ffe2a0',
-      rune: '#7cf0ff',
-      lamp: '#ffcf6a',
-      beat: '#ff8ad0',
-      iron: '#ffffff',
-    }[m.element];
+    const colour = FLYING[m.element];
     const speed = Math.hypot(m.vx, m.vy) || 1;
-    const tail = m.element === 'arrow' ? 34 : m.element === 'lamp' ? 30 : 20;
+    const tail = TAIL[m.element] ?? 20;
     ctx.globalCompositeOperation = 'lighter';
     ctx.lineCap = 'round';
-    const [x, y] = [px(m.x), py(m.y, 12)];
-    const [ex, ey] = [x - (m.vx / speed) * tail, y - (m.vy / speed) * tail * COS];
-    for (const [width, a] of [
-      [9, 0.32],
-      [3, 1],
-    ] as const) {
+    const x = px(m.x);
+    const y = py(m.y, 12);
+    ctx.beginPath();
+    ctx.moveTo(x * s, y * s);
+    ctx.lineTo((x - (m.vx / speed) * tail) * s, (y - (m.vy / speed) * tail * COS) * s);
+    for (const [width, a] of TRAIL) {
       ctx.globalAlpha = a;
       ctx.strokeStyle = width > 5 ? colour : '#ffffff';
       ctx.lineWidth = width * s;
-      ctx.beginPath();
-      ctx.moveTo(x * s, y * s);
-      ctx.lineTo(ex * s, ey * s);
       ctx.stroke();
     }
     ctx.globalAlpha = 0.85;
@@ -546,19 +583,22 @@ export class Scene {
     ctx.globalCompositeOperation = 'source-over';
   }
 
-  private prop(c: Chamber, art: PlaceArt, prop: PropState): void {
-    const { ctx } = this;
-    const [x, y] = [px(prop.x), py(prop.y)];
+  private readonly paintProp = (prop: PropState): void => {
+    const { ctx, art } = this;
+    const c = this.run?.chamber;
+    if (!c || !art) return;
+    const x = px(prop.x);
+    const y = py(prop.y);
     // A knock runs through things for a moment.
     const knock = prop.touched < 0.25 ? Math.sin(prop.touched * 50) * (0.25 - prop.touched) * 0.35 : 0;
     if (prop.kind === 'bumper') {
       art.local.draw(ctx, prop.touched < 0.09 ? 'bumper-hit' : 'bumper', x, y, 1 + knock, 1 - knock);
     } else if (prop.kind === 'rune') {
       const sign = prop.id % 4;
-      art.things.draw(ctx, prop.done ? 'rune-2-0' : `rune-0-${sign}`, x, y);
+      art.things.draw(ctx, prop.done ? 'rune-2-0' : (RUNES.asleep[sign] as string), x, y);
       if (!prop.done) {
         ctx.globalAlpha = 0.45 + 0.45 * Math.sin(this.time * 2.4 + prop.id);
-        art.things.draw(ctx, `rune-1-${sign}`, x, y);
+        art.things.draw(ctx, RUNES.glowing[sign] as string, x, y);
         ctx.globalAlpha = 1;
       }
     } else if (prop.kind === 'torch') {
@@ -577,37 +617,31 @@ export class Scene {
       if (!prop.done && !prop.free)
         this.label(`${chestPrice(c)}`, x, y + 13, c.climb.gold >= chestPrice(c) ? '#ffe08a' : '#a89a90', 14, 'purse');
     } else art.local.draw(ctx, 'crack', x + knock * 20, y, 1, 1 - prop.hits * 0.05);
-  }
+  };
 
   /** Small lettering on the table, with a picture before it. */
   private label(text: string, x: number, y: number, colour: string, size: number, icon?: string): void {
     const { ctx } = this;
     const s = this.scale;
-    ctx.font = `700 ${size * s}px Grenze, serif`;
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.lineJoin = 'round';
-    ctx.lineWidth = 4 * s;
-    ctx.strokeStyle = 'rgba(14,10,16,.9)';
     const shift = icon ? 6 : 0;
-    ctx.strokeText(text, (x + shift) * s, y * s);
-    ctx.fillStyle = colour;
-    ctx.fillText(text, (x + shift) * s, y * s);
+    write(ctx, text, (x + shift) * s, y * s, Math.round(size * s), colour);
     if (icon) this.icons?.draw(ctx, icon, x + shift - size * 0.3 * text.length - 7, y + 1, 0.4);
   }
 
-  private foe(c: Chamber, art: PlaceArt, foe: Foe): void {
-    const { ctx } = this;
+  private readonly paintFoe = (foe: Foe): void => {
+    const { ctx, art } = this;
+    const c = this.run?.chamber;
+    if (!c || !art) return;
     const { kind } = foe;
     const s = this.scale;
     const guard = kind.guardian !== undefined;
     const own = foe.named ? NAMED[foe.named] : null;
     let sx = (foe.affix ? 1.2 : 1) * (own?.size ?? 1);
-    if (!guard) sx *= 1.24;
     let sy = sx;
     let x = px(foe.x);
     const y = py(foe.y);
-    let name = `${kind.id}-${Math.floor(foe.step / (guard ? 5 : 5.5) + foe.phase) % 6}`;
+    const poses = POSES[kind.id];
+    let name = poses.walks[Math.floor(foe.step / (guard ? 5 : 5.5) + foe.phase) % 6] as string;
     if (foe.state === 'digs') {
       const t = clamp(foe.t / (guard ? 1.6 : 0.9), 0, 1);
       const back = 1 + 1.4 * (t - 1) ** 3 + 0.5 * (t - 1) ** 2;
@@ -617,12 +651,12 @@ export class Scene {
     } else if (foe.state === 'strikes') {
       const beat = foe.t % (LIFT + 3.6);
       if (beat < LIFT) {
-        name = `${kind.id}-strike`;
+        name = poses.strikes;
         sy *= 1 + 0.06 * Math.sin(foe.t * 24);
         x += Math.sin(foe.t * 40) * beat * 1.2;
       }
     } else if (foe.state === 'winds') {
-      name = `${kind.id}-strike-${foe.t < 0.35 ? 0 : 1}`;
+      name = poses.winds[foe.t < 0.35 ? 0 : 1] as string;
       x += Math.sin(foe.t * 46) * 1.6;
     } else if (foe.state === 'lies') {
       sy *= 0.4;
@@ -686,7 +720,7 @@ export class Scene {
         16,
       );
     if (foe.held > 0 && foe.state !== 'digs') this.stars(foe, x, y);
-  }
+  };
 
   /** Champions stand in a ring of their own light. */
   private halo(foe: Foe, colour: string): void {
@@ -734,7 +768,7 @@ export class Scene {
       this.glow(d.kind === 'heart' ? '#ff5a7a' : '#6cf0c0', d.x, d.y, d.z + 6, d.kind === 'heart' ? 34 : 15);
     }
     ctx.globalAlpha = 0.34 * flicker;
-    for (const side of [-151, 175]) this.glow('#ffb04a', c.size.centre + side, 78, 118, 34);
+    for (const side of LAMPS) this.glow('#ffb04a', c.size.centre + side, 78, 118, 34);
     for (const prop of c.props) {
       if (prop.kind === 'bumper' && prop.touched < 0.3) {
         ctx.globalAlpha = (0.3 - prop.touched) * 3.2;
@@ -744,10 +778,7 @@ export class Scene {
         this.glow('#ff9a3a', prop.x, prop.y, 28, 56);
       }
     }
-    for (const g of c.gates) {
-      ctx.globalAlpha = 0.75 * flicker;
-      this.glow(g.reward.kind === 'beast' ? BEASTS[g.reward.beast].colour : REWARD_ART[g.reward.kind].colour, g.x, 78, 26, 56);
-    }
+    for (const g of c.gates) this.doorway(g, g === c.gates[c.heading], flicker);
     ctx.globalAlpha = 1;
     ctx.globalCompositeOperation = 'source-over';
     if (c.phase === 'quiet' && Math.random() < 0.35)
@@ -757,6 +788,24 @@ export class Scene {
         size: 3,
         kind: 'ember',
       });
+  }
+
+  /** The light of an open door. The one the ball is falling towards calls it with a beam. */
+  private doorway(g: Gate, meant: boolean, flicker: number): void {
+    const { ctx } = this;
+    const colour = g.reward.kind === 'beast' ? BEASTS[g.reward.beast].colour : REWARD_ART[g.reward.kind].colour;
+    ctx.globalAlpha = (meant ? 1 : 0.5) * flicker;
+    this.glow(colour, g.x, 78, 26, meant ? 84 : 52);
+    if (!meant) return;
+    ctx.globalAlpha = 0.55 + 0.15 * Math.sin(this.time * 7);
+    const w = 62 * this.scale;
+    const tall = 210 * this.scale;
+    // Upside down: it falls out of the door onto the table.
+    ctx.save();
+    ctx.translate(px(g.x) * this.scale, py(86) * this.scale);
+    ctx.scale(1, -1);
+    ctx.drawImage(beam(colour), -w / 2, -tall * 0.94, w, tall);
+    ctx.restore();
   }
 
   /** What waits behind each open door. */

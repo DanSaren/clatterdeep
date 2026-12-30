@@ -444,7 +444,7 @@ const list: readonly FoeKind[] = [
 ];
 
 /** Life of a guardian, by how far up its place lies in this climb. */
-export const GUARDIAN_LIFE = [620, 2100, 5600, 12500] as const;
+export const GUARDIAN_LIFE = [720, 2650, 7400, 16800] as const;
 
 export const FOES = Object.fromEntries(list.map((f) => [f.id, f])) as Record<FoeId, FoeKind>;
 

@@ -1,6 +1,22 @@
+import { breathe } from '../core/work.ts';
 import type { PlaceId, Shell } from '../game/tables/shape.ts';
-import type { Depth } from './assets.ts';
+import type { Depth } from './atelier.ts';
 import { COS, px, py, SIN } from './view.ts';
+
+/** For pictures that are read back point by point: they stay where the processor can reach them. */
+export function workbench(width: number, height: number): [HTMLCanvasElement, CanvasRenderingContext2D] {
+  const w = Math.max(1, Math.round(width));
+  const h = Math.max(1, Math.round(height));
+  // The two kinds of canvas do the same things; only the page knows the first one.
+  if (typeof document === 'undefined') {
+    const canvas = new OffscreenCanvas(w, h) as unknown as HTMLCanvasElement;
+    return [canvas, canvas.getContext('2d', { willReadFrequently: true }) as CanvasRenderingContext2D];
+  }
+  const canvas = document.createElement('canvas');
+  canvas.width = w;
+  canvas.height = h;
+  return [canvas, canvas.getContext('2d', { willReadFrequently: true }) as CanvasRenderingContext2D];
+}
 
 /** One step of the depth picture, in units. */
 const FINE = 1 / 64;
@@ -25,11 +41,8 @@ const step = (lo: number, hi: number, v: number): number => {
 
 /** The playing field as white on nothing, a little soft at the edge. */
 function field(shell: Shell, width: number, height: number, scale: number): Uint8ClampedArray {
-  const canvas = document.createElement('canvas');
   // A quarter of the size is plenty for a soft edge.
-  canvas.width = Math.ceil(width / 4);
-  canvas.height = Math.ceil(height / 4);
-  const ctx = canvas.getContext('2d') as CanvasRenderingContext2D;
+  const [canvas, ctx] = workbench(Math.ceil(width / 4), Math.ceil(height / 4));
   const k = scale / 4;
   ctx.beginPath();
   for (const [x, y] of shell.bounds) ctx.lineTo(px(x) * k, py(y) * k);
@@ -38,10 +51,7 @@ function field(shell: Shell, width: number, height: number, scale: number): Uint
   ctx.fill();
   // The wall at the head of the table, with its doors, belongs to the field too.
   ctx.fillRect(px(shell.size.centre - 158) * k, 50 * k, 316 * k, (py(120) - 50) * k);
-  const whole = document.createElement('canvas');
-  whole.width = width;
-  whole.height = height;
-  const soft = whole.getContext('2d') as CanvasRenderingContext2D;
+  const [, soft] = workbench(width, height);
   soft.imageSmoothingQuality = 'high';
   soft.drawImage(canvas, 0, 0, canvas.width * 4, canvas.height * 4);
   return soft.getImageData(0, 0, width, height).data;
@@ -51,18 +61,20 @@ function field(shell: Shell, width: number, height: number, scale: number): Uint
  * Sets the light on a table: the floor goes dark, cool and quiet, the walls stay as they were painted,
  * and the mountain around it sinks into the night. Done once for each size of the screen.
  */
-export function gradeTable(shell: Shell, canvas: HTMLCanvasElement, depth: Depth, scale: number): void {
+export async function gradeTable(shell: Shell, canvas: HTMLCanvasElement, depth: Depth, scale: number): Promise<void> {
   const id = shell.place;
   const ctx = canvas.getContext('2d') as CanvasRenderingContext2D;
   const { width, height } = canvas;
   const image = ctx.getImageData(0, 0, width, height);
   const { data } = image;
+  await breathe();
   const inside = field(shell, width, height, scale);
   const { gain, tint } = FLOOR[id];
   const [outer, wall] = [OUTSIDE[id], WALLS[id]];
   // The middle grey the cracks of the floor are drawn towards.
   const mid = id === 'frost' ? 128 : 84;
   for (let j = 0; j < height; j++) {
+    if (j % 16 === 0) await breathe();
     const v = Math.min(depth.height - 1, Math.floor(j / scale));
     const ground = ((v + 0.5 - py(0)) / COS) * SIN;
     // Brightest in the middle, where most of the fight is.
@@ -98,13 +110,17 @@ export function gradeTable(shell: Shell, canvas: HTMLCanvasElement, depth: Depth
 /** Sprites carry their shadow with them; whatever is thinner than this belongs to it. */
 const SOLID = 190;
 
+/** Points at a stretch, before the page gets a turn. */
+const STRETCH = 1 << 18;
+
 /** The body of every sprite in one colour, without its shadow. */
-export function silhouette(canvas: HTMLCanvasElement, colour: string): HTMLCanvasElement {
+export async function silhouette(canvas: HTMLCanvasElement, colour: string): Promise<HTMLCanvasElement> {
   const ctx = canvas.getContext('2d') as CanvasRenderingContext2D;
   const image = ctx.getImageData(0, 0, canvas.width, canvas.height);
   const { data } = image;
   const n = Number.parseInt(colour.slice(1), 16);
   for (let i = 0; i < data.length; i += 4) {
+    if (i % STRETCH === 0) await breathe();
     const a = data[i + 3] as number;
     data[i] = n >> 16;
     data[i + 1] = (n >> 8) & 255;
@@ -116,11 +132,12 @@ export function silhouette(canvas: HTMLCanvasElement, colour: string): HTMLCanva
 }
 
 /** Lifts sprites out of the dusk they were painted in: more light, more colour. */
-export function brighten(canvas: HTMLCanvasElement, gain: number, colour: number): void {
+export async function brighten(canvas: HTMLCanvasElement, gain: number, colour: number): Promise<void> {
   const ctx = canvas.getContext('2d') as CanvasRenderingContext2D;
   const image = ctx.getImageData(0, 0, canvas.width, canvas.height);
   const { data } = image;
   for (let i = 0; i < data.length; i += 4) {
+    if (i % STRETCH === 0) await breathe();
     // Shadows are painted in as thin black: they stay as they are.
     if ((data[i + 3] as number) < SOLID) continue;
     const r = data[i] as number;

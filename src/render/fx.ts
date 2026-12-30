@@ -1,5 +1,6 @@
 import { TAU } from '../core/vec.ts';
-import { type Sheet, surface } from './assets.ts';
+import type { Sheet } from './assets.ts';
+import { write } from './letters.ts';
 import { beam, circle, drifter, glint, type Kind, light } from './shapes.ts';
 import { COS, px, py } from './view.ts';
 
@@ -7,18 +8,20 @@ interface Passing {
   life: number;
   readonly full: number;
 }
-interface Mote extends Passing {
+interface Mote {
+  life: number;
+  full: number;
   x: number;
   y: number;
   z: number;
   vx: number;
   vy: number;
   vz: number;
-  readonly size: number;
-  readonly colour: string;
-  readonly weight: number;
-  readonly kind: Kind;
-  readonly turn: number;
+  size: number;
+  colour: string;
+  weight: number;
+  kind: Kind;
+  turn: number;
 }
 interface Ring extends Passing {
   readonly x: number;
@@ -57,30 +60,16 @@ interface Trophy extends Passing {
 
 const MOST = 300;
 
-/** Words over the table are drawn once and then only copied. */
-const words = new Map<string, HTMLCanvasElement>();
-function word(text: string, colour: string, size: number): HTMLCanvasElement {
-  const key = `${text}|${colour}|${size}`;
-  let found = words.get(key);
-  if (!found) {
-    if (words.size > 240) words.clear();
-    const font = `700 ${size}px Grenze, serif`;
-    const [, probe] = surface(1, 1);
-    probe.font = font;
-    const [canvas, ctx] = surface(probe.measureText(text).width + size * 0.6, size * 1.4);
-    ctx.font = font;
-    ctx.textBaseline = 'middle';
-    ctx.lineJoin = 'round';
-    ctx.lineWidth = Math.max(3, size * 0.22);
-    ctx.strokeStyle = 'rgba(16,10,18,.92)';
-    ctx.strokeText(text, size * 0.3, size * 0.7);
-    ctx.fillStyle = colour;
-    ctx.fillText(text, size * 0.3, size * 0.7);
-    found = canvas;
-    words.set(key, found);
-  }
-  return found;
-}
+/** Rings are drawn twice: a wide faint one, and a thin bright one. */
+const RIPPLE = [
+  [2.6, 0.25],
+  [1, 0.85],
+] as const;
+const FORK = [
+  [11, '#3c62ff', 0.4],
+  [4.5, '#8fb8ff', 0.75],
+  [1.8, '#ffffff', 1],
+] as const;
 
 export interface Spray {
   readonly size?: number;
@@ -91,9 +80,13 @@ export interface Spray {
   readonly up?: number;
 }
 
+const PLAIN: Spray = {};
+
 /** Everything that lives for a moment. */
 export class Effects {
-  private motes: Mote[] = [];
+  /** The first `lively` of them are in the air; the others wait to be thrown again. */
+  private readonly motes: Mote[] = [];
+  private lively = 0;
   private waves: Ring[] = [];
   private flashes: Ring[] = [];
   private circles: Ring[] = [];
@@ -103,6 +96,17 @@ export class Effects {
   private words: Word[] = [];
   private souls: Soul[] = [];
   private trophies: Trophy[] = [];
+  private readonly all: readonly Passing[][] = [
+    this.waves,
+    this.flashes,
+    this.circles,
+    this.pillars,
+    this.glints,
+    this.bolts,
+    this.words,
+    this.souls,
+    this.trophies,
+  ];
   private time = 0;
   /** Leaves out the numbers of every blow. */
   quiet = false;
@@ -111,36 +115,41 @@ export class Effects {
 
   /** What was just won may be carried over into the next chamber. */
   clear(keepTrophies = false): void {
+    this.lively = 0;
     for (const list of this.all) if (!(keepTrophies && list === this.trophies)) list.length = 0;
   }
 
-  private get all(): Passing[][] {
-    const { motes, waves, flashes, circles, pillars, glints, bolts, words, souls, trophies } = this;
-    return [motes, waves, flashes, circles, pillars, glints, bolts, words, souls, trophies];
-  }
-
-  spray(x: number, y: number, z: number, count: number, colour: string, speed: number, options: Spray = {}): void {
+  spray(x: number, y: number, z: number, count: number, colour: string, speed: number, options: Spray = PLAIN): void {
     const { size = 2.2, life = 0.5, weight = 500, kind = 'spark', up = 1 } = options;
-    for (let i = 0; i < count && this.motes.length < MOST; i++) {
+    for (let i = 0; i < count && this.lively < MOST; i++) {
       const a = Math.random() * TAU;
       const v = speed * (0.35 + Math.random() * 0.65);
-      const full = life * (0.6 + Math.random() * 0.6);
-      this.motes.push({
-        x,
-        y,
-        z,
-        vx: Math.cos(a) * v,
-        vy: Math.sin(a) * v,
-        vz: speed * up * (0.3 + Math.random() * 0.9),
-        life: full,
-        full,
-        size: size * (0.6 + Math.random() * 0.7),
-        colour,
-        weight,
-        kind,
-        turn: Math.random() * TAU,
-      });
+      const m = this.mote();
+      m.x = x;
+      m.y = y;
+      m.z = z;
+      m.vx = Math.cos(a) * v;
+      m.vy = Math.sin(a) * v;
+      m.vz = speed * up * (0.3 + Math.random() * 0.9);
+      m.full = life * (0.6 + Math.random() * 0.6);
+      m.life = m.full;
+      m.size = size * (0.6 + Math.random() * 0.7);
+      m.colour = colour;
+      m.weight = weight;
+      m.kind = kind;
+      m.turn = Math.random() * TAU;
     }
+  }
+
+  /** One that waits, or a new one as long as there have never been so many. */
+  private mote(): Mote {
+    let m = this.motes[this.lively];
+    if (!m) {
+      m = { life: 0, full: 1, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, size: 1, colour: '', weight: 0, kind: 'spark', turn: 0 };
+      this.motes.push(m);
+    }
+    this.lively++;
+    return m;
   }
 
   wave(x: number, y: number, r: number, colour: string, full = 0.4): void {
@@ -177,7 +186,16 @@ export class Effects {
 
   tick(dt: number): void {
     this.time += dt;
-    for (const m of this.motes) {
+    for (let i = this.lively - 1; i >= 0; i--) {
+      const m = this.motes[i] as Mote;
+      m.life -= dt;
+      if (m.life <= 0) {
+        // Changes places with the last one that is still in the air.
+        this.lively--;
+        this.motes[i] = this.motes[this.lively] as Mote;
+        this.motes[this.lively] = m;
+        continue;
+      }
       m.vz -= m.weight * dt;
       m.x += m.vx * dt;
       m.y += m.vy * dt;
@@ -196,6 +214,7 @@ export class Effects {
     }
     for (const w of this.words) w.y -= 34 * dt * (0.4 + w.life / w.full);
     for (const list of this.all) {
+      if (!list.length) continue;
       let kept = 0;
       for (const e of list) {
         e.life -= dt;
@@ -255,10 +274,7 @@ export class Effects {
       ctx.strokeStyle = w.colour;
       ctx.beginPath();
       ctx.ellipse(px(w.x) * scale, py(w.y, 4) * scale, r, r * COS, 0, 0, TAU);
-      for (const [width, a] of [
-        [2.6, 0.25],
-        [1, 0.85],
-      ] as const) {
+      for (const [width, a] of RIPPLE) {
         ctx.globalAlpha = (1 - t) * a;
         ctx.lineWidth = (1 + 5 * (1 - t)) * width * scale;
         ctx.stroke();
@@ -270,16 +286,14 @@ export class Effects {
     for (const w of this.words) {
       const t = w.life / w.full;
       ctx.globalAlpha = Math.min(1, t * 2.4);
-      const image = word(w.text, w.colour, Math.round(w.size * scale));
-      const pop = 1 + Math.max(0, t - 0.82) * 2.4;
-      const [x, y] = [w.x * scale - (image.width * pop) / 2, w.y * scale - (image.height * pop) / 2];
-      ctx.drawImage(image, x, y, image.width * pop, image.height * pop);
+      write(ctx, w.text, w.x * scale, w.y * scale, Math.round(w.size * scale), w.colour, 1 + Math.max(0, t - 0.82) * 2.4);
     }
     ctx.globalAlpha = 1;
   }
 
   private dust(ctx: CanvasRenderingContext2D, scale: number): void {
-    for (const m of this.motes) {
+    for (let i = 0; i < this.lively; i++) {
+      const m = this.motes[i] as Mote;
       if (m.kind !== 'dust' && m.kind !== 'leaf') continue;
       const left = m.life / m.full;
       const x = px(m.x) * scale;
@@ -304,7 +318,8 @@ export class Effects {
 
   private sparks(ctx: CanvasRenderingContext2D, scale: number): void {
     ctx.lineCap = 'round';
-    for (const m of this.motes) {
+    for (let i = 0; i < this.lively; i++) {
+      const m = this.motes[i] as Mote;
       if (m.kind === 'dust' || m.kind === 'leaf') continue;
       const left = m.life / m.full;
       const x = px(m.x) * scale;
@@ -380,11 +395,7 @@ export class Effects {
       ctx.lineTo(tx * scale, ty * scale);
     });
     ctx.lineJoin = 'round';
-    for (const [width, colour, a] of [
-      [11, '#3c62ff', 0.4],
-      [4.5, '#8fb8ff', 0.75],
-      [1.8, '#ffffff', 1],
-    ] as const) {
+    for (const [width, colour, a] of FORK) {
       ctx.globalAlpha = a * Math.min(1, t * 1.5);
       ctx.lineWidth = width * scale;
       ctx.strokeStyle = colour;

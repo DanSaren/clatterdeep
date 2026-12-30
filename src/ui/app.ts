@@ -122,7 +122,7 @@ export class App implements Host {
   }
 
   /** The title comes first. The table is laid out behind it as soon as its pictures are there. */
-  start(): Promise<void> {
+  async start(): Promise<void> {
     this.begin(this.run);
     this.title();
     this.root.removeAttribute('aria-busy');
@@ -130,7 +130,8 @@ export class App implements Host {
       this.last = now;
       this.frame(now);
     });
-    return this.fit();
+    await this.fit();
+    void this.sound.make();
   }
 
   // The page.
@@ -431,7 +432,8 @@ export class App implements Host {
         this.announce();
         break;
       case 'quiet':
-        this.pace = 0.3;
+        // A short breath, while the ball turns round in the air.
+        this.pace = 0.5;
         break;
       case 'staggered':
       case 'roar':

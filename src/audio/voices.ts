@@ -1,4 +1,5 @@
-import { RATE, type SoundName } from './foundry.ts';
+import { breathe } from '../core/work.ts';
+import { RATE, type Raw, type SoundName } from './foundry.ts';
 
 interface Voice {
   readonly name: string;
@@ -18,8 +19,8 @@ const SAME = 2;
  */
 const OUT = 0.03;
 const LEAD = 0.05;
-/** Prepared sounds kept, in samples: about 24 MB. */
-const STORE = 6_000_000;
+/** Prepared sounds kept, in samples: about 32 MB, enough for the longest tune. */
+const STORE = 8_000_000;
 
 /**
  * Plays prepared sounds. Every pitch is worked out once, ahead of the first use, and then played as it is:
@@ -27,13 +28,13 @@ const STORE = 6_000_000;
  */
 export class Voices {
   private readonly context: BaseAudioContext;
-  private readonly raw: Record<SoundName, Float32Array>;
+  private readonly raw: Raw;
   private readonly sides: readonly GainNode[];
   private readonly made = new Map<string, AudioBuffer>();
   private stored = 0;
   private playing: Voice[] = [];
 
-  constructor(context: BaseAudioContext, raw: Record<SoundName, Float32Array>, out: AudioNode) {
+  constructor(context: BaseAudioContext, raw: Raw, out: AudioNode) {
     this.context = context;
     this.raw = raw;
     // Left, middle, right: three places on the table are all an ear can tell in this noise.
@@ -46,8 +47,8 @@ export class Voices {
     });
   }
 
-  /** A sound at a pitch, at the pace of the sound card. Pitches lie a quarter tone apart. */
-  prepared(name: SoundName, rate: number, seconds = 99): AudioBuffer {
+  /** A sound at a pitch, at the pace of the sound card. Pitches lie a quarter tone apart. Nothing yet, while it is still being made. */
+  prepared(name: SoundName, rate: number, seconds = 99): AudioBuffer | null {
     const step = Math.round(Math.log2(rate) * 24);
     const long = Math.min(99, Math.ceil(seconds * 4) / 4);
     const key = `${name}|${step}|${long}`;
@@ -58,7 +59,9 @@ export class Voices {
       this.made.set(key, found);
       return found;
     }
-    const buffer = bend(this.context, this.raw[name], 2 ** (step / 24), long);
+    const raw = this.raw[name];
+    if (!raw) return null;
+    const buffer = bend(this.context, raw, 2 ** (step / 24), long);
     this.made.set(key, buffer);
     this.stored += buffer.length;
     for (const [old, b] of this.made) {
@@ -67,6 +70,15 @@ export class Voices {
       this.stored -= b.length;
     }
     return buffer;
+  }
+
+  /** Has a sound ready in the three shades it is played in, so that its first time is as quick as any other. */
+  async warm(names: readonly SoundName[]): Promise<void> {
+    for (const name of names)
+      for (const shade of [0, -1, 1]) {
+        await breathe();
+        this.prepared(name, 2 ** (shade / 24));
+      }
   }
 
   /** `x` from -1 on the left to 1 on the right. */
@@ -81,6 +93,7 @@ export class Voices {
       this.hush(least, now);
     }
     const buffer = this.prepared(name, rate);
+    if (!buffer) return;
     const source = this.context.createBufferSource();
     source.buffer = buffer;
     const gain = this.context.createGain();

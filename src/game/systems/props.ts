@@ -7,7 +7,7 @@ import { bumped } from './blessings.ts';
 import { heart, throwOut } from './drops.ts';
 
 const BODY: Record<PropKind, readonly [radius: number, bounce: number, kick: number]> = {
-  bumper: [22, 0.45, 560],
+  bumper: [22, 0.42, 500],
   rune: [12, 0.45, 40],
   torch: [10, 0.5, 60],
   chest: [17, 0.4, 40],
@@ -24,13 +24,15 @@ export const makeProps = (list: readonly Prop[], id: () => number): PropState[] 
 export const chestPrice = (c: Chamber): number =>
   Math.round(((26 + c.climb.stage * 5) * c.climb.stats.price) / (c.climb.relic('bottle') ? 2 : 1));
 
+/** A rune that burns lies flat in the floor. */
+export const isFlat = (prop: PropState): boolean => prop.kind === 'rune' && prop.done;
+
 /** Says whether the ball bounces off. */
 export function touchProp(c: Chamber, _ball: Ball, prop: PropState, _speed: number): boolean {
   const fresh = prop.touched > 0.12;
   prop.touched = 0;
   switch (prop.kind) {
     case 'bumper': {
-      if (c.phase === 'quiet' && ++c.knocks === 5) c.climb.wakeDoor();
       const times = c.climb.rng.chance(1 - 0.65 ** c.climb.relic('mirror')) ? 2 : 1;
       c.climb.bus.emit({ type: 'bumper', prop, ball: _ball });
       for (let i = 0; i < times; i++) {
@@ -115,6 +117,11 @@ export function coffer(c: Chamber, x: number, y: number): void {
   };
   c.props.push(chest);
   c.world.bodies.add(chest);
+}
+
+/** Nobody has to come back for what was already won. */
+export function openCoffers(c: Chamber): void {
+  for (const prop of c.props) if (prop.free && !prop.done) open(c, prop);
 }
 
 function open(c: Chamber, prop: PropState): void {

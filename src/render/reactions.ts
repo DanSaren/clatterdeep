@@ -118,7 +118,7 @@ export function react(scene: Scene, run: Run, e: GameEvent): void {
       const big = e.foe.kind.guardian !== undefined;
       const { x, y } = e.foe;
       const name = `${e.foe.kind.id}-0`;
-      fx.soul(name, x, y, (big ? 1 : 1.24) * (e.foe.affix ? 1.2 : 1), big ? 1.4 : 0.55);
+      fx.soul(name, x, y, e.foe.affix ? 1.2 : 1, big ? 1.4 : 0.55);
       fx.spray(x, y, 14, big ? 50 : 12, DUST[e.foe.kind.id] ?? '#ffffff', big ? 340 : 190, { kind: 'dust', size: big ? 7 : 4, life: 0.7 });
       fx.spray(x, y, 14, big ? 70 : 12, '#ffe6a0', big ? 480 : 280, { life: 0.55 });
       trace(scene, e.element, x, y, big ? 24 : 7, big ? 260 : 130);
@@ -431,7 +431,12 @@ export function react(scene: Scene, run: Run, e: GameEvent): void {
       fx.say('Something golden!', px(centre), eye(0.44), '#ffe08a', 24, 1.6);
       break;
     case 'quiet':
-      scene.ahead();
+      // Up is down now: the light lets go of the floor first.
+      for (const b of run.chamber.world.balls) if (b.rising) fx.wave(b.x, b.y, 90, '#ffe6b0', 0.6);
+      fx.spray(centre, line - 60, 0, 26, '#ffe6b0', 190, { life: 1.6, weight: -260, size: 5, kind: 'ember', up: 0.6 });
+      break;
+    case 'veer':
+      fx.flash(e.gate.x, e.gate.y, 90, '#fff0cc', 0.3);
       break;
     case 'chamber':
       fx.clear(true);

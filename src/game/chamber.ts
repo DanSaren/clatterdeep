@@ -10,6 +10,7 @@ import type { SecretId } from './content/secrets.ts';
 import type { Blast, Drop, Foe, Gate, Lanternfly, Missile, Patch, PropState } from './entities.ts';
 import type { Bus, Element } from './events.ts';
 import type { Stats } from './stats.ts';
+import { veer } from './systems/ascent.ts';
 import { ballsTick, launchBall } from './systems/balls.ts';
 import { blastsTick } from './systems/blasts.ts';
 import * as blessings from './systems/blessings.ts';
@@ -17,7 +18,7 @@ import { dropsTick, heart, scatter } from './systems/drops.ts';
 import { foesTick } from './systems/foes.ts';
 import { missilesTick } from './systems/missiles.ts';
 import { knocked, untouched } from './systems/named.ts';
-import { makeProps, propsTick, touchProp } from './systems/props.ts';
+import { isFlat, makeProps, propsTick, touchProp } from './systems/props.ts';
 import { type Chant, drum, rhythmTick, solo } from './systems/rhythm.ts';
 import { flyTick } from './systems/secrets.ts';
 import { type Waves, wavesTick } from './systems/waves.ts';
@@ -77,6 +78,7 @@ export interface Mind {
   still: number;
 }
 
+const isGone = (foe: Foe): boolean => foe.gone;
 export const TICK = 1 / 60;
 /** The mountain only pities those who have lost a good part of their hearts. */
 export const SORE = 0.4;
@@ -93,7 +95,7 @@ export class Chamber {
   readonly track: RailTrack;
   readonly layoutName: string;
   readonly props: PropState[];
-  foes: Foe[] = [];
+  foes: readonly Foe[] = [];
   drops: Drop[] = [];
   missiles: Missile[] = [];
   patches: Patch[] = [];
@@ -137,8 +139,11 @@ export class Chamber {
   hundred = false;
   fly: Lanternfly | null = null;
   readonly flyAt: number;
-  /** Bumpers struck in the quiet, and passes of each spinner. */
+  /** The door the ball is falling towards, and how often both hands have knocked in turn since. */
+  heading = 0;
   knocks = 0;
+  knocked = 0;
+  /** Passes of each spinner. */
   readonly whirls: number[][] = [];
   /** A ball in somebody's teeth. */
   grip: { foe: Foe; ball: Ball; left: number } | null = null;
@@ -165,6 +170,12 @@ export class Chamber {
     this.size = this.shell.size;
     this.waves = waves;
     this.world = new World(this.shell, {
+      solid: (ball, body) => {
+        if (body === this.shutter) return true;
+        if (!('maxHp' in body)) return !isFlat(body as PropState);
+        const foe = body as Foe;
+        return foe.state !== 'digs' && !blessings.ploughs(this.mind(ball), foe);
+      },
       body: (ball, body, speed) => {
         if (body === this.shutter) {
           this.climb.bus.emit({ type: 'shutter', x: body.x, y: body.y });
@@ -249,7 +260,7 @@ export class Chamber {
     this.due();
     if (this.phase === 'quiet') this.quiet += TICK;
     this.fade();
-    this.world.spirit = 1 + Math.min(0.3, this.combo * 0.01);
+    this.world.spirit = 1 + Math.min(0.16, this.combo * 0.005);
     for (const key of ['safe', 'bulwark', 'drift', 'nudgeIn', 'tilted'] as const) this[key] = Math.max(0, this[key] - TICK);
     this.tilt = Math.max(0, this.tilt - 0.14 * TICK);
     for (let i = 0; i < this.gummed.length; i++) this.gummed[i] = Math.max(0, (this.gummed[i] as number) - TICK);
@@ -284,10 +295,17 @@ export class Chamber {
   private due(): void {
     if (this.chant || !this.later.length) return;
     for (const l of this.later) l.left -= TICK;
+    if (!this.later.some((l) => l.left <= 0)) return;
     const now = this.later.filter((l) => l.left <= 0);
-    if (!now.length) return;
     this.later = this.later.filter((l) => l.left > 0);
     for (const l of now) l.act();
+  }
+
+  /** Whatever was still to happen here happens now, before the door shuts behind us. */
+  settle(): void {
+    const { later } = this;
+    this.later = [];
+    for (const l of later) l.act();
   }
 
   /** Whether somebody is there who cares for drumming. */
@@ -328,7 +346,8 @@ export class Chamber {
     });
     if (moved && down) {
       this.raised[side < 0 ? 0 : 1] = 0;
-      drum(this, side);
+      if (this.phase === 'quiet') veer(this, side);
+      else drum(this, side);
     }
     if (moved) this.climb.bus.emit({ type: 'flip', side, up: down });
   }
@@ -377,8 +396,9 @@ export class Chamber {
 
   // What systems share.
 
-  get living(): Foe[] {
-    return this.foes.filter((f) => !f.gone);
+  /** Asked for many times a tick. The list itself never changes, so whoever walks along it may strike down whom they meet. */
+  get living(): readonly Foe[] {
+    return this.foes.some(isGone) ? this.foes.filter((f) => !f.gone) : this.foes;
   }
 
   /** Anything that keeps the ball ringing. */

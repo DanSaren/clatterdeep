@@ -14,16 +14,20 @@ export interface Waves {
   begun: boolean;
 }
 
+/** Seconds between two groups, fewer the higher up, and how many may be about before the next one waits. */
+const every = (stage: number): number => 6.4 - stage * 0.1;
+const crowd = (stage: number): number => 10 + Math.floor(stage / 5);
+
 export function planWaves(rng: Rng, place: Place, stage: number, toll: number, dread: boolean, named: NamedId | null = null): Waves {
   const step = stage % CHAMBERS;
   if (step === CHAMBERS - 1)
     return { guardian: place.guardian, groups: [[{ foe: place.guardian, affix: null }]], total: 1, nextIn: 1, begun: false };
   const known = place.foes.slice(0, 2 + step);
-  let budget = 11 + stage * 1.45;
+  let budget = 16.5 + stage * 2.6;
   const groups: Waves['groups'] = [];
   const chance = (0.03 + stage * 0.008) * (toll >= 3 ? 2 : 1);
   while (budget > 0) {
-    const size = rng.range(2.6, 4.2 + stage * 0.12);
+    const size = rng.range(3.4, 5.2 + stage * 0.12);
     const group: Waves['groups'][number] = [];
     for (let spent = 0; spent < size && budget > 0; ) {
       const foe = rng.pick(known);
@@ -58,9 +62,9 @@ export function wavesTick(c: Chamber): void {
     return;
   }
   waves.nextIn -= TICK * (alive === 0 ? 3 : 1);
-  if (waves.nextIn > 0 || alive > 11) return;
+  if (waves.nextIn > 0 || alive > crowd(c.climb.stage)) return;
   const group = waves.groups.shift() as Waves['groups'][number];
-  waves.nextIn = 6.8;
+  waves.nextIn = every(c.climb.stage);
   if (waves.guardian) {
     spawn(c, waves.guardian, c.size.centre, 226);
     return;

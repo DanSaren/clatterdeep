@@ -1,8 +1,6 @@
 import type { Chamber } from '../game/chamber.ts';
-import type { PlaceArt } from './assets.ts';
-import { px, py } from './view.ts';
 
-interface Critter {
+export interface Critter {
   x: number;
   y: number;
   /** Where the jump began, where it goes, and how far it is, from 0 to 1. */
@@ -19,7 +17,7 @@ const JUMP = 0.42;
 
 /** Small lives on the table. They belong to the picture alone: nothing can be won or lost by them. */
 export class Critters {
-  private list: Critter[] = [];
+  list: readonly Critter[] = [];
   private of: Chamber | null = null;
 
   private settle(c: Chamber): void {
@@ -41,7 +39,7 @@ export class Critters {
         continue;
       }
       k.sits -= dt;
-      const scare = c.world.balls.find((b) => !b.ride && Math.hypot(b.x - k.x, b.y - k.y) < 74);
+      const scare = scarer(c, k);
       if (!scare && k.sits > 0) continue;
       // Away from the ball, or a little further on for no reason at all.
       const a = scare ? Math.atan2(k.y - scare.y, k.x - scare.x) + (Math.random() - 0.5) : Math.random() * Math.PI * 2;
@@ -55,13 +53,10 @@ export class Critters {
       Object.assign(k, { x0: k.x, y0: k.y, x1: spot.x, y1: spot.y, t: 0, facing: spot.x < k.x ? -1 : 1, sits: 1.5 + Math.random() * 5 });
     }
   }
+}
 
-  /** One at a time, so that each can stand in its place among the others. */
-  each(paint: (y: number, draw: (ctx: CanvasRenderingContext2D, art: PlaceArt) => void) => void): void {
-    for (const k of this.list)
-      paint(k.y, (ctx, art) => {
-        const up = Math.sin(k.t * Math.PI) * 16;
-        art.local.draw(ctx, `critter-${k.t < 1 ? 1 : 0}`, px(k.x), py(k.y, up), 1.15);
-      });
-  }
+/** A ball that comes too near. */
+function scarer(c: Chamber, k: Critter): { x: number; y: number } | null {
+  for (const b of c.world.balls) if (!b.ride && !b.rising && (b.x - k.x) ** 2 + (b.y - k.y) ** 2 < 74 * 74) return b;
+  return null;
 }

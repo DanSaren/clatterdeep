@@ -6,12 +6,12 @@ src/physics    balls, flippers, walls: knows nothing of hearts or gold
 src/game       the rules: no screen, no sound, no browser
   tables/      the shape of every table, shared by the physics and the painter
   content/     what there is: heroes, foes, blessings, relics, talents, places (plain data)
-  systems/     what happens: balls, blasts, blessings, drops, foes, named, props, rhythm, secrets, waves
+  systems/     what happens: ascent, balls, blasts, blessings, drops, foes, named, props, rhythm, secrets, waves
   chamber.ts   one table and everything on it
   run.ts       one climb: hearts, gold, offers, doors
   stats.ts     everything that follows from what a hero carries
   bot.ts       plays by itself: behind the title, and for the balance
-src/render     the picture: listens to the game and draws it
+src/render     the picture: listens to the game and draws it; `atelier.ts` makes pictures ready in a worker
 src/audio      sounds and tunes, made on the spot
 src/ui         the page: app, HUD, offers, menus, tips
 src/platform   saving, input, the desktop window, working offline
@@ -37,9 +37,19 @@ npm run balance -- 16 0.8 warden 0    # 16 climbs with skill 0.8, without talent
 
 `balance` lets a bot climb. Skill 0.5 is a beginner and 1 a steady hand; `1` instead of `0` gives it the talents of
 somebody who has played for an evening. Aim for: beginners see the fourth chamber, a steady hand without talents wins
-about one climb in ten, and with talents one in three. Run it after changing any number.
+about one climb in ten, and with talents gets further, though seldom to the bell more than once in six. Run it after changing any number.
 
 `node tools/shot.ts out.png=7:25 shop.png=6:3:market` photographs any moment of the game.
+
+## Keeping it quick
+
+- What runs in every tick or picture makes no new objects: `cast.ts`, `fx.ts` and `ballview.ts` use theirs again, names
+  and colours are looked up, not glued together, and lettering is drawn once (`letters.ts`).
+- Slow work belongs in `atelier.ts`, which runs in a worker. What has to happen on the page is cut into slices with
+  `breathe` from `src/core/work.ts`.
+- What comes out of the worker is copied onto canvases before it is used: drawing straight from bitmaps
+  took half as long again in Firefox.
+- Measure before and after, with the same scene. Fights differ too much from one to the next to compare them.
 
 ## Adding things
 

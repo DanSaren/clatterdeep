@@ -1,3 +1,5 @@
+import { breathe } from '../core/work.ts';
+
 /** Makes every sound from numbers, once. Playing them later costs next to nothing. */
 export const RATE = 32000;
 
@@ -171,16 +173,21 @@ function string(f: number, keep: number): Wave {
   };
 }
 
-export function forge(): Record<SoundName, Float32Array> {
-  const out: Partial<Record<SoundName, Float32Array>> = {};
+/** Raw sounds, as far as they are made. */
+export type Raw = Partial<Record<SoundName, Float32Array>>;
+
+/** Fills in one sound after the other, a little at a time: the first key must not make anybody wait. */
+export async function forge(out: Raw): Promise<void> {
   for (const [name, [length, wave]] of Object.entries(recipes()) as [SoundName, [number, Wave]][]) {
     const data = new Float32Array(Math.round(length * RATE));
     const tail = 0.012 * RATE;
     // Nothing in the world begins in no time at all: without a rise every knock is a click as well.
     const rise = 0.0016 * RATE;
     // `t` must only ever move forward: slides and strings remember where they were.
-    for (let i = 0; i < data.length; i++) data[i] = Math.tanh(wave(i / RATE, i)) * Math.min(1, (i + 1) / rise, (data.length - i) / tail);
+    for (let i = 0; i < data.length; i++) {
+      if (i % 2048 === 0) await breathe();
+      data[i] = Math.tanh(wave(i / RATE, i)) * Math.min(1, (i + 1) / rise, (data.length - i) / tail);
+    }
     out[name] = data;
   }
-  return out as Record<SoundName, Float32Array>;
 }

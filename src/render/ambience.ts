@@ -9,16 +9,22 @@ import { HEAT, heatOf } from './ballview.ts';
 import { drifter, light } from './shapes.ts';
 import { COS, px, py } from './view.ts';
 
+/** Each speck has its own way, worked out once from its number. */
+const SPECKS = 16;
+const own = Float32Array.from({ length: SPECKS * 6 }, (_, k) => {
+  const [i, n] = [Math.floor(k / 6), k % 6];
+  return (((Math.sin(i * 127.1 + n * 311.7) * 43758.5) % 1) + 1) % 1;
+});
+
 /** Fireflies in the hollow, embers in the forge, snow on the summit: few, slow, and never in the way. */
 export function air(ctx: CanvasRenderingContext2D, place: PlaceId, time: number, scale: number, width: number, top: number): void {
   ctx.globalCompositeOperation = 'lighter';
-  for (let i = 0; i < 16; i++) {
-    // Each has its own way, worked out from its number: nothing to remember, nothing to throw away.
-    const own = (n: number): number => (((Math.sin(i * 127.1 + n * 311.7) * 43758.5) % 1) + 1) % 1;
-    const pace = 0.6 + own(1) * 0.8;
-    let x = own(2) * (width - 156) + 30;
-    let y = own(3) * 860 + 50;
-    let size = 4 + own(4) * 4;
+  for (let i = 0; i < SPECKS; i++) {
+    const at = i * 6;
+    const pace = 0.6 + (own[at + 1] as number) * 0.8;
+    let x = (own[at + 2] as number) * (width - 156) + 30;
+    let y = (own[at + 3] as number) * 860 + 50;
+    let size = 4 + (own[at + 4] as number) * 4;
     let a = 0.5;
     let colour = '#e8ff9c';
     if (place === 'moss') {
@@ -36,19 +42,19 @@ export function air(ctx: CanvasRenderingContext2D, place: PlaceId, time: number,
     } else if (place === 'garden') {
       // Petals that let go, now and then a glow-worm among them.
       colour = i % 3 ? '#ffb0d8' : '#fff0b0';
-      const t = (own(5) + time * 0.035 * pace) % 1;
+      const t = ((own[at + 5] as number) + time * 0.035 * pace) % 1;
       y = t * 900;
       x += Math.sin(time * 0.8 * pace + i) * 46;
       a = Math.sin(t * Math.PI) * (i % 3 ? 0.5 : 0.8);
     } else if (place === 'forge') {
       colour = i % 3 ? '#ff8a34' : '#ffc860';
-      const t = (own(5) + time * 0.06 * pace) % 1;
+      const t = ((own[at + 5] as number) + time * 0.06 * pace) % 1;
       y = 900 - t * 860;
       x += Math.sin(time * 1.3 * pace + i) * 16;
       a = Math.sin(t * Math.PI) * (0.55 + 0.25 * Math.sin(time * 9 + i));
     } else {
       colour = '#dcefff';
-      const t = (own(5) + time * 0.045 * pace) % 1;
+      const t = ((own[at + 5] as number) + time * 0.045 * pace) % 1;
       y = t * 880 + 20;
       x += Math.sin(time * 0.6 * pace + i) * 34;
       a = Math.sin(t * Math.PI) * 0.62;
@@ -68,14 +74,20 @@ export const pealName = (tier: number): string => NAMES[Math.min(NAMES.length - 
 
 /** How wide the ring is that is carved into the floor. */
 const RING = 118;
+const HOOP = [
+  [9, 0.22],
+  [2.6, 0.9],
+] as const;
+const GOTHIC = '"Grenze Gotisch", Grenze, serif';
 
 /** The count of a combo, as light in the floor where it can be read without looking away. */
 export class Emblem {
   private count = 0;
   private pop = 0;
   private shown = 0;
-  private image: HTMLCanvasElement | null = null;
-  private key = '';
+  /** By colour and text. */
+  private readonly stamps = new Map<string, Map<string, HTMLCanvasElement>>();
+  private scale = 0;
 
   tick(combo: number, dt: number): void {
     if (combo > this.count) this.pop = 1;
@@ -95,44 +107,74 @@ export class Emblem {
     ctx.globalAlpha = this.shown * (0.2 + heat * 0.05 + this.pop * 0.12);
     ctx.drawImage(light(colour), x - r * 1.5, y - r * 1.5 * COS, r * 3, r * 3 * COS);
     // The ring fills up towards the next peal.
-    const next = PEALS.find((p) => p > this.count) ?? this.count;
-    const last = [...PEALS].reverse().find((p) => p <= this.count) ?? 0;
+    let last = 0;
+    let next = this.count;
+    for (const p of PEALS) {
+      if (p <= this.count) last = p;
+      else {
+        next = p;
+        break;
+      }
+    }
     const share = next > last ? (this.count - last) / (next - last) : 1;
     ctx.lineCap = 'round';
-    for (const [width, a] of [
-      [9, 0.22],
-      [2.6, 0.9],
-    ] as const) {
+    ctx.strokeStyle = colour;
+    ctx.beginPath();
+    ctx.ellipse(x, y, r, r * COS, 0, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * share);
+    for (const [width, a] of HOOP) {
       ctx.globalAlpha = this.shown * a;
-      ctx.strokeStyle = colour;
       ctx.lineWidth = width * scale;
-      ctx.beginPath();
-      ctx.ellipse(x, y, r, r * COS, 0, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * share);
       ctx.stroke();
     }
     const size = 1 + this.pop * 0.22;
-    const text = this.text(`${this.count}`, heat > 0 ? pealName(heat - 1) : 'in a row', colour, scale);
-    const [w, h] = [text.width * size, text.height * size * COS];
     ctx.globalAlpha = this.shown * (0.62 + this.pop * 0.38) * Math.min(1, 0.4 + c.comboLeft);
-    ctx.drawImage(text, x - w / 2, y - h / 2, w, h);
+    if (this.scale !== scale) {
+      this.scale = scale;
+      this.stamps.clear();
+    }
+    // The count is put together from its figures, so that no hit has to wait for a new picture.
+    const count = `${this.count}`;
+    let wide = 0;
+    for (let i = 0; i < count.length; i++) wide += this.stamp(count[i] as string, colour, 92, GOTHIC).width;
+    let pen = x - (wide * size) / 2;
+    for (let i = 0; i < count.length; i++) {
+      const image = this.stamp(count[i] as string, colour, 92, GOTHIC);
+      ctx.drawImage(image, pen, y - (15 * scale + image.height / 2) * size * COS, image.width * size, image.height * size * COS);
+      pen += image.width * size;
+    }
+    const name = this.stamp(heat > 0 ? pealName(heat - 1) : 'in a row', colour, 22, 'Grenze, serif');
+    ctx.drawImage(
+      name,
+      x - (name.width * size) / 2,
+      y + (43 * scale - name.height / 2) * size * COS,
+      name.width * size,
+      name.height * size * COS,
+    );
     ctx.globalAlpha = 1;
     ctx.globalCompositeOperation = 'source-over';
   }
 
-  private text(count: string, name: string, colour: string, scale: number): HTMLCanvasElement {
-    const key = `${count}|${name}|${scale}`;
-    if (this.image && this.key === key) return this.image;
-    const [canvas, ctx] = surface(230 * scale, 130 * scale);
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillStyle = colour;
-    ctx.font = `600 ${92 * scale}px "Grenze Gotisch", Grenze, serif`;
-    ctx.fillText(count, 115 * scale, 50 * scale);
-    ctx.font = `600 ${22 * scale}px Grenze, serif`;
-    ctx.fillText(name, 115 * scale, 108 * scale);
-    this.image = canvas;
-    this.key = key;
-    return canvas;
+  /** A figure or a few words, painted once in each colour. */
+  private stamp(text: string, colour: string, size: number, font: string): HTMLCanvasElement {
+    let texts = this.stamps.get(colour);
+    if (!texts) {
+      texts = new Map();
+      this.stamps.set(colour, texts);
+    }
+    let found = texts.get(text);
+    if (!found) {
+      const high = size * this.scale;
+      const [, probe] = surface(1, 1);
+      probe.font = `600 ${high}px ${font}`;
+      const [canvas, ctx] = surface(Math.ceil(probe.measureText(text).width), high * 1.3);
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = colour;
+      ctx.font = probe.font;
+      ctx.fillText(text, 0, high * 0.65);
+      found = canvas;
+      texts.set(text, found);
+    }
+    return found;
   }
 }
 

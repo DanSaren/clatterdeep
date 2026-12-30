@@ -72,6 +72,7 @@ export type GameEvent =
   | { type: 'combo'; count: number }
   | { type: 'chamber'; stage: number }
   | { type: 'quiet'; gates: readonly Gate[] }
+  | { type: 'veer'; side: -1 | 1; gate: Gate }
   | { type: 'gate'; gate: Gate }
   | { type: 'offer'; beast: BeastId | null }
   | { type: 'over'; won: boolean };

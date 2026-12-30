@@ -1,9 +1,36 @@
 import type { GameEvent } from '../game/events.ts';
 import type { PlaceId } from '../game/tables/shape.ts';
 import type { Settings } from '../platform/store.ts';
-import { forge, type SoundName } from './foundry.ts';
+import { forge, type Raw, type SoundName } from './foundry.ts';
 import { Music } from './music.ts';
 import { Voices } from './voices.ts';
+
+/** What is heard in every fight. The long ones above all must not be worked out in the middle of it. */
+const OFTEN = [
+  'flip',
+  'flop',
+  'knock',
+  'clean',
+  'hit',
+  'crit',
+  'fall',
+  'wall',
+  'sling',
+  'spark',
+  'coin',
+  'glance',
+  'launch',
+  'boom',
+  'level',
+  'surge',
+  'runes',
+  'gate',
+  'roar',
+  'windup',
+  'ability',
+  'wound',
+  'drain',
+] as const satisfies readonly SoundName[];
 
 /** Five tones that fit together in any order. */
 const SCALE = [0, 2, 4, 7, 9] as const;
@@ -16,6 +43,9 @@ export class Sound {
   private effects: GainNode | null = null;
   private music: Music | null = null;
   private readonly last = new Map<SoundName, number>();
+  private readonly raw: Raw = {};
+  private making: Promise<void> | null = null;
+  private made = false;
   private place: PlaceId = 'moss';
   private mode = 0;
   /** Sparks climb a scale while they keep coming. */
@@ -28,6 +58,12 @@ export class Sound {
 
   constructor(settings: Settings) {
     this.settings = settings;
+  }
+
+  /** Every sound is made while the title is still being looked at. Needs no permission: nothing is heard yet. */
+  make(): Promise<void> {
+    this.making ??= forge(this.raw);
+    return this.making;
   }
 
   /** Browsers allow sound only after the first click or key. */
@@ -48,13 +84,17 @@ export class Sound {
       net.release.value = 0.12;
       net.connect(context.destination);
       this.context = context;
-      const raw = forge();
+      const { raw } = this;
       this.effects = context.createGain();
       this.effects.connect(net);
       this.voices = new Voices(context, raw, this.effects);
       this.music = new Music(context, new Voices(context, raw, context.destination), context.destination);
       this.volumes();
-      this.music.play(this.place, this.mode);
+      void this.make().then(() => {
+        this.made = true;
+        this.music?.play(this.place, this.mode);
+        return this.voices?.warm(OFTEN);
+      });
       document.addEventListener('visibilitychange', () => void (document.hidden ? context.suspend() : context.resume()));
     } catch {
       this.context = null;
@@ -70,7 +110,7 @@ export class Sound {
   play(place: PlaceId, mode: number): void {
     this.place = place;
     this.mode = mode;
-    this.music?.play(place, mode);
+    if (this.made) this.music?.play(place, mode);
   }
   heat(value: number, muffled: boolean): void {
     this.music?.heat(value, muffled);
@@ -332,6 +372,9 @@ export class Sound {
         break;
       case 'quiet':
         this.hit('gate', 0.7);
+        break;
+      case 'veer':
+        this.hit('clean', 0.5, e.gate.x, e.side < 0 ? 0.9 : 1.12);
         break;
       case 'gate':
         this.hit('door', 0.9);
